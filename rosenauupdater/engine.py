@@ -2,7 +2,7 @@
 #
 # The shelf: one branch per game, "game/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import gzip, hashlib, json, os, shutil, time, urllib.error, urllib.request
+import gzip, hashlib, io, json, os, shutil, time, urllib.error, urllib.request
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
 API = os.environ.get('UPDATER_API', 'https://api.github.com')
@@ -110,7 +110,8 @@ class Sync:
 
     def shelf(self):
         out, seen = [], {}
-        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/game/?per_page=100'):
+        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/game?per_page=100'):
+            if not r['ref'].startswith('refs/heads/game/'): continue
             commit = r['object']['sha']; man = self.state['manifests'].get(commit)
             if not man:
                 man = self.get(f'/repos/{REPO}/contents/manifest.json?ref={commit}', raw=True)
@@ -134,7 +135,7 @@ class Sync:
         have = os.path.exists(self.path(man, man['launcher'])); rec = self.state['games'].get(man['id'], {})
         g = {'man': man, 'need': self.differs(man), 'old': rec.get('version', '')}
         missing = [n['path'] for n in man.get('needs', []) if self.local_sha(self.path(man, n['path']), n['size']) != n['sha256']]
-        g['bytes'] = sum(c['size'] for f in g['need'] for c in f['chunks'])
+        g['bytes'] = sum({c['sha256']: c['size'] for f in g['need'] for c in f['chunks']}.values())
         if not g['need'] and not missing and have: g['status'] = 'ok'
         elif missing or man.get('partial') and not have: g['status'] = 'needs_full'; self.log(f"{man['id']}: not on this box and not on the shelf: {missing}")
         elif not have: g['status'] = 'new'
@@ -185,7 +186,10 @@ class Sync:
         want = {c['sha256'] for f in need for c in f['chunks']}
         for n in os.listdir(d):
             if n not in want: rm(f'{d}/{n}')
-        total = g['bytes']; done = [0]
+        total = g['bytes']; done = [0]; have = {}              # small files share a piece: fetch and check it once
+        left = {}
+        for f in need:
+            for c in f['chunks']: left[c['sha256']] = left.get(c['sha256'], 0) + 1
         room = total + sum(f['size'] for f in need) + SPARE
         if shutil.disk_usage(HOME).free < room: raise SyncError(f'The disk is too full: {room >> 20} MB must be free.')
 
@@ -194,11 +198,13 @@ class Sync:
         try:
             for f in need:
                 dst = self.path(man, f['path']); os.makedirs(os.path.dirname(dst), exist_ok=True); tmp = dst + '.gsnew'; ready.append((f, dst, tmp))
-                parts = [self.chunk(c, d, step) for c in f['chunks']]
+                for c in f['chunks']:
+                    if c['sha256'] not in have: have[c['sha256']] = self.chunk(c, d, step)
                 tell(done[0], total, 'UNPACKING')
-                self.join(parts, tmp, f)
-                for c in parts:
-                    if sum(os.path.basename(c) == x['sha256'] for q in need for x in q['chunks']) == 1: rm(c)
+                self.join([have[c['sha256']] for c in f['chunks']], tmp, f)
+                for c in f['chunks']:
+                    left[c['sha256']] -= 1
+                    if not left[c['sha256']]: rm(have[c['sha256']])
         except BaseException:
             for _, _, tmp in ready: rm(tmp)
             raise
@@ -234,7 +240,10 @@ class Sync:
                     b = s.f.read(n)
                     if b: return b
                     s.f.close(); s.f = None
-        src = gzip.GzipFile(fileobj=Cat()) if f.get('gz') else Cat()
+        if 'at' in f:                                          # one of many small files in a shared piece
+            with open(parts[0], 'rb') as p: p.seek(f['at']); raw = io.BytesIO(p.read(f['len']))
+        else: raw = Cat()
+        src = gzip.GzipFile(fileobj=raw) if f.get('gz') else raw
         h = hashlib.sha256()
         with open(tmp, 'wb') as o:
             for b in iter(lambda: src.read(1 << 20), b''): o.write(b); h.update(b)
