@@ -19,6 +19,9 @@ ROMS = os.environ.get('UPDATER_ROMS', os.path.join(_data, 'Games') if PC else '/
 HOME = os.environ.get('UPDATER_HOME', os.path.join(_data, 'Updater') if PC else '/userdata/system/rosenau-updater')
 CERTS = ssl.create_default_context()
 if os.path.exists(HERE + '/cacert.pem'): CERTS.load_verify_locations(HERE + '/cacert.pem')     # packed with the Windows and Mac versions
+try:
+    with open(HERE + '/version.txt') as _f: VERSION = _f.read().strip()
+except OSError: VERSION = '?'
 SELF = 'updater'                        # this tool's own id on the shelf
 SPARE = 200 << 20                       # disk space that must stay free
 
@@ -119,17 +122,17 @@ class Sync:
         s = sha_file(path); self.state['hashes'][path] = tag + [s]
         return s
 
-    def shelf(self):
+    def shelf(self, only=None):
         out, seen = [], {}
-        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/{SHELF}?per_page=100'):
-            if not r['ref'].startswith(f'refs/heads/{SHELF}/'): continue
+        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/{SHELF}' + (f'/{only}' if only else '') + '?per_page=100'):
+            if not r['ref'].startswith(f'refs/heads/{SHELF}/') or only and r['ref'] != f'refs/heads/{SHELF}/{only}': continue
             commit = r['object']['sha']; man = self.state['manifests'].get(commit)
             if not man:
                 man = self.get(f'/repos/{REPO}/contents/manifest.json?ref={commit}', raw=True)
                 if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer the Updater, skipped"); continue
             if r['ref'] != f'refs/heads/{SHELF}/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
             man['commit'] = commit; seen[commit] = man; out.append(man)
-        self.state['manifests'] = seen
+        if not only: self.state['manifests'] = seen
         return sorted(out, key=lambda m: m['title'].lower())
 
     def differs(self, man):
@@ -170,6 +173,9 @@ class Sync:
     def record(self, man, **more):
         self.state['games'][man['id']] = dict(version=man['version'], commit=man['commit'], when=int(time.time()),
                                               files={f['path']: f['sha256'] for f in man['files'] if not f.get('keep')}, **more)
+        for f in man['files']:                                 # just checked: no need to read the whole game again next time
+            p = self.path(man, f['path'])
+            if not f.get('keep') and os.path.exists(p): st = os.stat(p); self.state['hashes'][p] = [st.st_size, st.st_mtime_ns, f['sha256']]
 
     # ---- download and install
     def chunk(self, c, d, tell):

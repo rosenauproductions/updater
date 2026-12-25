@@ -3,9 +3,9 @@
 import os, time, webbrowser
 import pygame
 import qrcodegen
-from engine import PC
+from engine import PC, VERSION
 from keypage import KeyPage
-from main import log, mb, play
+from main import log, mb, play, to_game
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BG, PANEL, LINE, TEXT, DIM, CYAN, GREEN, RED = (8, 9, 14), (21, 25, 36), (44, 52, 72), (236, 240, 248), (146, 156, 182), (104, 206, 222), (92, 214, 138), (255, 112, 96)
@@ -154,12 +154,19 @@ def primary(g):
     return 'Play' if PC and g and g['status'] == 'ok' else ''
 
 
-def run(w, again):
-    win = Win(); clock = pygame.time.Clock(); sel = 0; page = None; ask = False; w.run(w.look); shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
+def run(w, again, only=None, renewed=False):
+    # only: the game that closed itself to be updated; it is started again at the end
+    win = Win(); clock = pygame.time.Clock(); sel = 0; page = None; ask = False; w.run(w.only, only) if only else w.run(w.look); ended = 0; shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
     while True:
         if w.restart and not w.busy: pygame.quit(); return again
         if w.need_key and not page and not w.busy: page = KeyPage(w.sync, lambda: setattr(w, 'need_key', False)); log('waiting for a key'); (PC and not shot and webbrowser.open(page.url))
         if page and not w.need_key: page.close(); page = None; w.error = ''; w.run(w.look)
+        if only and not w.busy and not page and not shot:
+            # without internet the shelf's last known entry still says how the game is started
+            mine = next((m for m in [x['man'] for x in w.games] + list(w.sync.state['manifests'].values()) if m['id'] == only), None)
+            ended = ended or time.time()
+            if time.time() - ended > (6 if w.error or w.failed else 1):                # time to read what went wrong
+                pygame.quit(); return to_game(w.sync, mine) if mine else 0
         g = w.games[sel] if sel < len(w.games) else None
         for e in pygame.event.get():
             if e.type == pygame.QUIT: w.sync.stop = True; return 0
@@ -194,6 +201,7 @@ def run(w, again):
             elif k == pygame.K_y and g and w.sync.can_undo(g['man']['id']): ask = True
         win.s.fill(BG); win.hot = []
         win.s.blit(win.logo, (round(win.ox + 80 * win.k), round(win.oy + 40 * win.k))); win.text('UPDATER', 510, 66, 44, CYAN, True)
+        win.text(f'Just updated itself to version {VERSION}' if renewed else f'Version {VERSION}', 511, 122, 24, GREEN if renewed else DIM)
         if page: draw_key(win, page, w.error); win.button('B', 'Close', win.button('A', 'Open the page again', 80, 990) if PC else 80, 990)
         else:
             up = [x for x in w.games if x['status'] == 'update']

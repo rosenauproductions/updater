@@ -6,6 +6,7 @@ import engine
 from engine import PC, PLATFORM, SELF, KeyProblem, Stopped, Sync, SyncError
 
 AGAIN = 77                                                     # exit code: RosenauUpdater.sh starts the new version of this tool
+BACK = 78                                                      # exit code: RosenauUpdater.sh starts the game named in HOME/back
 
 def log(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
 def play(sync, man):
@@ -42,7 +43,7 @@ class Worker:
         games = self.sync.look(); me = next((g for g in games if g['man']['id'] == SELF), None)
         self.games = [g for g in games if g['man']['id'] != SELF]; self.need_key = False
         if me and me['status'] == 'update':
-            self.note = 'Updating the Updater itself'
+            self.note = f"The Updater updates itself to {me['man']['version']}"
             try: self.sync.install(me); self.restart = True; return
             except OSError as e: log('cannot update itself here:', e)        # a Mac app that was never moved out of Downloads runs from a read-only place
         self.note = ''
@@ -63,6 +64,14 @@ class Worker:
         self.now = None
         if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
 
+    def only(self, gid):
+        # a game closed itself to be updated: look, install that one, and the window goes back to the game
+        self.look()
+        if self.restart: return
+        g = next((g for g in self.games if g['man']['id'] == gid), None)
+        if g: self.games = [g]
+        if g and g['status'] == 'update': self.pull([g])
+
     def undo(self, g):
         self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None)
 
@@ -81,13 +90,44 @@ def auto(only=None):
     return bad
 
 
+def arg(name): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv[:-1] else None
+
+def wait_for(pid):
+    # Windows does not replace a program that is still closing
+    if PLATFORM == 'windows':
+        import ctypes; k = ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p; h = k.OpenProcess(0x100000, False, pid)
+        if h: k.WaitForSingleObject(ctypes.c_void_p(h), 20000); k.CloseHandle(ctypes.c_void_p(h))
+        return
+    for _ in range(100):
+        try: os.kill(pid, 0)
+        except OSError: return
+        time.sleep(.2)
+
+def to_game(sync, man):
+    # to the game that asked for the update
+    if PC: play(sync, man); return 0
+    with open(engine.HOME + '/back', 'w') as f: f.write(sync.path(man, man['launcher']))
+    return BACK
+
+
 if __name__ == '__main__':
     if PC and '--auto' not in sys.argv:                        # no terminal there: the log goes into a file
         os.makedirs(engine.HOME, exist_ok=True); sys.stdout = sys.stderr = open(engine.HOME + '/updater.log', 'w', encoding='utf-8', errors='replace')
     if '--auto' in sys.argv: sys.exit(auto(sys.argv[sys.argv.index('--auto') + 1:]))
     try: import pygame
     except ImportError: log('no pygame on this box, updating without a window'); sys.exit(auto())
+    if PC:                                                     # where a game finds this tool
+        with open(engine.HOME + '/command.txt.tmp', 'w', encoding='utf-8') as f: f.write(sys.executable + '\n' + os.path.dirname(os.path.abspath(__file__)) + '\n')
+        os.replace(engine.HOME + '/command.txt.tmp', engine.HOME + '/command.txt')
+    if arg('--wait') and arg('--wait').isdigit(): wait_for(int(arg('--wait')))
+    before = ''                                                # the version that ran here last: the window says when it has updated itself
+    try:
+        with open(engine.HOME + '/version.txt') as f: before = f.read().strip()
+    except OSError: before = '1.1' if SELF in engine.read_json(engine.HOME + '/state.json', {}).get('games', {}) else ''
+    log('version', engine.VERSION, f'(before: {before})' if before != engine.VERSION else '')
+    os.makedirs(engine.HOME, exist_ok=True)
+    with open(engine.HOME + '/version.txt', 'w') as f: f.write(engine.VERSION + '\n')
     import window
-    rc = window.run(Worker(), AGAIN)
-    if rc == AGAIN and PC: subprocess.Popen([sys.executable, os.path.abspath(__file__)]); rc = 0
+    rc = window.run(Worker(), AGAIN, arg('--update'), bool(before) and before != engine.VERSION)
+    if rc == AGAIN and PC: subprocess.Popen([sys.executable, os.path.abspath(__file__), *sys.argv[1:]]); rc = 0
     sys.exit(rc)

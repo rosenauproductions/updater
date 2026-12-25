@@ -1,8 +1,8 @@
-# Runs the packed Windows and Mac downloads on real machines
+# Runs the packed Windows and Mac downloads on real machines.  Branch "try": the same packages with that branch's code, before a release
 name: test downloads
 on:
   push:
-    branches: [main]
+    branches: [main, try]
 permissions:
   contents: read
 jobs:
@@ -14,8 +14,15 @@ jobs:
         run: |
           curl.exe -fsSL -o w.zip https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Windows.zip
           Expand-Archive w.zip .; dir "Rosenau Productions Updater\python"
+          if ("${{ github.ref_name }}" -eq "try") { Copy-Item rosenauupdater\*.py,rosenauupdater\version.txt "Rosenau Productions Updater\app" }
           & "Rosenau Productions Updater\python\python.exe" tests\pc_test.py "Rosenau Productions Updater" shots
           exit $LASTEXITCODE
+      - name: a game updates itself
+        shell: pwsh
+        run: |
+          mkdir demo | Out-Null
+          foreach ($v in 1, 2) { g++ -std=c++11 -O2 -static -s "-DVER=$v" tests/demo.cpp -o demo/demo$v.exe; if ($LASTEXITCODE) { exit 1 } }
+          & "Rosenau Productions Updater\python\python.exe" tests\game_test.py "Rosenau Productions Updater" demo shots\self.png; exit $LASTEXITCODE
       - name: the starter itself
         shell: pwsh
         run: |
@@ -26,13 +33,16 @@ jobs:
         if: always()
         with: {name: windows, path: shots}
   mac:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - run: |
           bash install-mac --no-start
           A="$HOME/Applications/Rosenau Productions Updater.app"; [ -d "$A" ] || A="/Applications/Rosenau Productions Updater.app"
+          if [ "${{ github.ref_name }}" = try ]; then cp rosenauupdater/*.py rosenauupdater/version.txt "$A/Contents/Resources/app/"; codesign --force --sign - "$A"; fi
           "$A/Contents/Resources/python/bin/python3.12" tests/pc_test.py "$A/Contents/Resources" shots
+          mkdir demo; for v in 1 2; do clang++ -std=c++11 -O2 -DVER=$v tests/demo.cpp -o demo/demo$v; done
+          "$A/Contents/Resources/python/bin/python3.12" tests/game_test.py "$A/Contents/Resources" demo shots/self.png
           UPDATER_HOME=$PWD/h UPDATER_SHOT=$PWD/shots/mac-starter.png open -W -n --env UPDATER_HOME=$PWD/h --env UPDATER_SHOT=$PWD/shots/mac-starter.png "$A"
           cat h/updater.log; ls shots/mac-starter.png
       - uses: actions/upload-artifact@v4
