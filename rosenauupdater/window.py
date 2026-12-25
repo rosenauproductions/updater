@@ -1,11 +1,11 @@
-# The window.  On Batocera, RosenauUpdater.sh.keys turns every gamepad into keys, so only the keyboard is read there.
-# On Windows and Mac it is a normal window for mouse, keyboard or gamepad; clicks and pad buttons become the same keys.
+# The window, for keyboard and every controller (pads.py); on Windows and Mac also for the mouse.  Clicks and pad buttons become the same keys.
 import os, time, webbrowser
 import pygame
 import qrcodegen
 from engine import PC, VERSION
 from keypage import KeyPage
 from main import log, mb, play, to_game
+from pads import Pads
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BG, PANEL, LINE, TEXT, DIM, CYAN, GREEN, RED = (8, 9, 14), (21, 25, 36), (44, 52, 72), (236, 240, 248), (146, 156, 182), (104, 206, 222), (92, 214, 138), (255, 112, 96)
@@ -14,23 +14,21 @@ STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Instal
 
 
 if PC: STATUS['ok'] = ('Play', TEXT)
-PAD = {0: pygame.K_RETURN, 1: pygame.K_ESCAPE, 2: pygame.K_x, 3: pygame.K_y, 6: pygame.K_p, 11: pygame.K_UP, 12: pygame.K_DOWN}     # SDL's A B X Y Start, d-pad
 
 
 class Win:
     def __init__(self):
         os.environ.setdefault('SDL_WINDOWS_DPI_AWARENESS', 'permonitorv2')
-        pygame.display.init(); pygame.font.init(); self.hot = []; self.pads = []
+        pygame.display.init(); pygame.font.init(); self.hot = []
         shot = os.environ.get('UPDATER_SHOT')
         if PC:
             pygame.display.set_caption('Rosenau Productions Updater'); pygame.display.set_icon(pygame.image.load(HERE + '/icon.png'))
             w, h = (1920, 1080) if shot else (int(v * .75) for v in pygame.display.get_desktop_sizes()[0])
             self.s = pygame.display.set_mode((min(w, h * 16 // 9), min(h, w * 9 // 16)), pygame.RESIZABLE)
-            from pygame._sdl2 import controller; self.ctl = controller; controller.init()
         else:
             self.s = pygame.display.set_mode((1920, 1080) if shot else (0, 0), 0 if shot else pygame.FULLSCREEN)
             pygame.mouse.set_visible(False)
-        self.fit()
+        self.pads = Pads(log); self.fit()
     def fit(self):
         self.s = pygame.display.get_surface(); self.w, self.h = self.s.get_size(); self.k = max(.2, min(self.w / 1920, self.h / 1080)); self.fonts = {}
         self.ox = (self.w - 1920 * self.k) / 2; self.oy = (self.h - 1080 * self.k) / 2      # everything is laid out on 1920 x 1080
@@ -39,12 +37,11 @@ class Win:
     def zone(self, x, y, w, h, key): self.hot.append((x, y, w, h, key))
     def key(self, e):
         # what an event means as a key; a row of the list comes back as ('row', number)
-        if e.type == pygame.KEYDOWN: return e.key
+        if e.type == pygame.KEYDOWN: return None if self.pads.twice(e.key, 'keys') else e.key
+        k = self.pads.key(e)
+        if k is not None: return None if self.pads.twice(k, 'pad') else k
         if not PC: return None
         if e.type == pygame.VIDEORESIZE: self.fit()
-        elif e.type == pygame.CONTROLLERDEVICEADDED: self.pads.append(self.ctl.Controller(e.device_index))
-        elif e.type == pygame.CONTROLLERDEVICEREMOVED: self.pads = [p for p in self.pads if p.attached()]
-        elif e.type == pygame.CONTROLLERBUTTONDOWN: return PAD.get(e.button)
         elif e.type == pygame.MOUSEWHEEL and e.y: return pygame.K_UP if e.y > 0 else pygame.K_DOWN
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             x, y = (e.pos[0] - self.ox) / self.k, (e.pos[1] - self.oy) / self.k
@@ -73,7 +70,7 @@ class Win:
         return y + min(len(out) + 1, lines) * size * 1.35
     def button(self, name, label, x, y):
         key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p}[name]
-        if PC and not self.pads:                               # mouse and keyboard: a plain button
+        if PC and not self.pads.any():                               # mouse and keyboard: a plain button
             w = self.font(30, True).size(label)[0] / self.k + 56; main = name == 'A'
             self.rect(x, y - 8, w, 62, CYAN if main else LINE, 12); self.text(label, x + 28, y + 5, 30, BG if main else TEXT, True); self.zone(x, y - 8, w, 62, key)
             return x + w + 24
@@ -168,9 +165,9 @@ def run(w, again, only=None, renewed=False):
             if time.time() - ended > (6 if w.error or w.failed else 1):                # time to read what went wrong
                 pygame.quit(); return to_game(w.sync, mine) if mine else 0
         g = w.games[sel] if sel < len(w.games) else None
-        for e in pygame.event.get():
-            if e.type == pygame.QUIT: w.sync.stop = True; return 0
-            k = win.key(e)
+        events = pygame.event.get()
+        if any(e.type == pygame.QUIT for e in events): w.sync.stop = True; return 0
+        for k in [win.key(e) for e in events] + [k for k in win.pads.more() if not win.pads.twice(k, 'pad')]:
             if k is None: continue
             if isinstance(k, tuple):
                 if not ask: sel = min(k[1], max(0, len(w.games) - 1)); g = w.games[sel] if w.games else None
