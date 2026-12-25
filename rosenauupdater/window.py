@@ -1,9 +1,11 @@
-# The window.  RosenauUpdater.sh.keys turns every gamepad into keys, so only the keyboard is read here.
-import os, time
+# The window.  On Batocera, RosenauUpdater.sh.keys turns every gamepad into keys, so only the keyboard is read there.
+# On Windows and Mac it is a normal window for mouse, keyboard or gamepad; clicks and pad buttons become the same keys.
+import os, time, webbrowser
 import pygame
 import qrcodegen
+from engine import PC
 from keypage import KeyPage
-from main import mb, log
+from main import log, mb, play
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BG, PANEL, LINE, TEXT, DIM, CYAN, GREEN, RED = (8, 9, 14), (21, 25, 36), (44, 52, 72), (236, 240, 248), (146, 156, 182), (104, 206, 222), (92, 214, 138), (255, 112, 96)
@@ -11,15 +13,44 @@ STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Instal
           'held': ('Kept on the older build', DIM), 'needs_full': ('Needs a full copy first', DIM)}
 
 
+if PC: STATUS['ok'] = ('Play', TEXT)
+PAD = {0: pygame.K_RETURN, 1: pygame.K_ESCAPE, 2: pygame.K_x, 3: pygame.K_y, 6: pygame.K_p, 11: pygame.K_UP, 12: pygame.K_DOWN}     # SDL's A B X Y Start, d-pad
+
+
 class Win:
     def __init__(self):
-        pygame.display.init(); pygame.font.init()
+        os.environ.setdefault('SDL_WINDOWS_DPI_AWARENESS', 'permonitorv2')
+        pygame.display.init(); pygame.font.init(); self.hot = []; self.pads = []
         shot = os.environ.get('UPDATER_SHOT')
-        self.s = pygame.display.set_mode((1920, 1080) if shot else (0, 0), 0 if shot else pygame.FULLSCREEN)
-        pygame.mouse.set_visible(False); self.w, self.h = self.s.get_size(); self.k = min(self.w / 1920, self.h / 1080); self.fonts = {}
+        if PC:
+            pygame.display.set_caption('Rosenau Productions Updater'); pygame.display.set_icon(pygame.image.load(HERE + '/icon.png'))
+            w, h = (1920, 1080) if shot else (int(v * .75) for v in pygame.display.get_desktop_sizes()[0])
+            self.s = pygame.display.set_mode((min(w, h * 16 // 9), min(h, w * 9 // 16)), pygame.RESIZABLE)
+            from pygame._sdl2 import controller; self.ctl = controller; controller.init()
+        else:
+            self.s = pygame.display.set_mode((1920, 1080) if shot else (0, 0), 0 if shot else pygame.FULLSCREEN)
+            pygame.mouse.set_visible(False)
+        self.fit()
+    def fit(self):
+        self.s = pygame.display.get_surface(); self.w, self.h = self.s.get_size(); self.k = max(.2, min(self.w / 1920, self.h / 1080)); self.fonts = {}
         self.ox = (self.w - 1920 * self.k) / 2; self.oy = (self.h - 1080 * self.k) / 2      # everything is laid out on 1920 x 1080
         i = pygame.image.load(HERE + '/logo.png').convert_alpha(); h = 122 * self.k
         self.logo = pygame.transform.smoothscale(i, (round(i.get_width() * h / i.get_height()), round(h)))
+    def zone(self, x, y, w, h, key): self.hot.append((x, y, w, h, key))
+    def key(self, e):
+        # what an event means as a key; a row of the list comes back as ('row', number)
+        if e.type == pygame.KEYDOWN: return e.key
+        if not PC: return None
+        if e.type == pygame.VIDEORESIZE: self.fit()
+        elif e.type == pygame.CONTROLLERDEVICEADDED: self.pads.append(self.ctl.Controller(e.device_index))
+        elif e.type == pygame.CONTROLLERDEVICEREMOVED: self.pads = [p for p in self.pads if p.attached()]
+        elif e.type == pygame.CONTROLLERBUTTONDOWN: return PAD.get(e.button)
+        elif e.type == pygame.MOUSEWHEEL and e.y: return pygame.K_UP if e.y > 0 else pygame.K_DOWN
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            x, y = (e.pos[0] - self.ox) / self.k, (e.pos[1] - self.oy) / self.k
+            for a, b, w, h, key in reversed(self.hot):
+                if a <= x < a + w and b <= y < b + h: return key
+        return None
     def font(self, size, bold):
         k = (size, bold)
         if k not in self.fonts: self.fonts[k] = pygame.font.Font(f"{HERE}/LiberationSans-{'Bold' if bold else 'Regular'}.ttf", max(8, round(size * self.k)))
@@ -41,12 +72,23 @@ class Win:
         for i, l in enumerate((out + [cur])[:lines]): self.text(l, x, y + i * size * 1.35, size, c)
         return y + min(len(out) + 1, lines) * size * 1.35
     def button(self, name, label, x, y):
+        key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p}[name]
+        if PC and not self.pads:                               # mouse and keyboard: a plain button
+            w = self.font(30, True).size(label)[0] / self.k + 56; main = name == 'A'
+            self.rect(x, y - 8, w, 62, CYAN if main else LINE, 12); self.text(label, x + 28, y + 5, 30, BG if main else TEXT, True); self.zone(x, y - 8, w, 62, key)
+            return x + w + 24
+        if name == 'START': name = '\u2261'
         self.rect(x, y, 46, 46, LINE, 23); f = self.font(26, True); i = f.render(name, True, TEXT)
         self.s.blit(i, (round(self.ox + (x + 23) * self.k - i.get_width() / 2), round(self.oy + (y + 23) * self.k - i.get_height() / 2)))
         return x + 58 + self.text(label, x + 58, y + 6, 30, DIM) + 44
 
 
 def draw_key(win, page, error):
+    if PC:
+        win.text('This computer needs a key', 120, 260, 60, bold=True)
+        y = win.wrap('The games are private, so each computer gets its own key. You do this once. A page has opened in your browser: it makes a key on GitHub that can only download games. Paste the key into that page and send it, and this window goes on by itself.', 120, 360, 1300, 36, TEXT)
+        if error: win.text(error, 120, y + 30, 32, RED)
+        return
     win.text('This box needs a key', 120, 210, 60, bold=True)
     y = win.wrap('The game builds are private, so each box gets its own key. You do this once.', 120, 300, 900, 34)
     for i, t in enumerate(('Point your phone camera at the square. Phone and box must be on the same network.',
@@ -67,6 +109,7 @@ def draw_list(win, w, sel, ask):
         i = top + r; y = 190 + r * 108; m = g['man']; on = i == sel
         win.rect(80, y, 1080, 96, PANEL, 14)
         if on: win.rect(80, y, 10, 96, CYAN, 5)
+        if not ask: win.zone(80, y, 1080, 96, ('row', i))
         win.text(m['title'], 116, y + 12, 36, bold=True, width=640)
         if g is w.now:
             p = min(1, w.done / w.total) if w.total else 1
@@ -106,17 +149,26 @@ def headline(w):
     return ', '.join(t) if t else 'Every game is up to date.' if w.games else ''
 
 
+def primary(g):
+    if g and g['status'] in ('new', 'update', 'box_newer', 'held'): return 'Install' if g['status'] == 'new' else 'Update'
+    return 'Play' if PC and g and g['status'] == 'ok' else ''
+
+
 def run(w, again):
     win = Win(); clock = pygame.time.Clock(); sel = 0; page = None; ask = False; w.run(w.look); shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
     while True:
         if w.restart and not w.busy: pygame.quit(); return again
-        if w.need_key and not page and not w.busy: page = KeyPage(w.sync, lambda: setattr(w, 'need_key', False)); log('waiting for a key')
+        if w.need_key and not page and not w.busy: page = KeyPage(w.sync, lambda: setattr(w, 'need_key', False)); log('waiting for a key'); (PC and not shot and webbrowser.open(page.url))
         if page and not w.need_key: page.close(); page = None; w.error = ''; w.run(w.look)
         g = w.games[sel] if sel < len(w.games) else None
         for e in pygame.event.get():
             if e.type == pygame.QUIT: w.sync.stop = True; return 0
-            if e.type != pygame.KEYDOWN: continue
-            ok, back = e.key in (pygame.K_RETURN, pygame.K_KP_ENTER), e.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
+            k = win.key(e)
+            if k is None: continue
+            if isinstance(k, tuple):
+                if not ask: sel = min(k[1], max(0, len(w.games) - 1)); g = w.games[sel] if w.games else None
+                continue
+            ok, back = k in (pygame.K_RETURN, pygame.K_KP_ENTER), k in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
             if ask:
                 if ok and g: w.run(w.undo, g)
                 if ok or back: ask = False
@@ -125,26 +177,32 @@ def run(w, again):
                 w.sync.stop = True
                 while w.busy: clock.tick(30); pygame.event.pump()
                 return 0
-            elif page: continue
-            elif e.key == pygame.K_UP and w.games: sel = (sel - 1) % len(w.games)
-            elif e.key == pygame.K_DOWN and w.games: sel = (sel + 1) % len(w.games)
+            elif page:
+                if ok and PC: webbrowser.open(page.url)
+            elif k == pygame.K_UP and w.games: sel = (sel - 1) % len(w.games)
+            elif k == pygame.K_DOWN and w.games: sel = (sel + 1) % len(w.games)
+            elif k == pygame.K_p or ok and primary(g) == 'Play':
+                if PC and g and g is not w.now and g['status'] in ('ok', 'update', 'box_newer', 'held'):
+                    try: play(w.sync, g['man'])
+                    except OSError as err: w.failed[g['man']['id']] = f'It would not start: {err}'; log(err)
             elif w.busy: continue
             elif ok and w.error and not w.games: w.run(w.look)
-            elif ok and g and g['status'] in ('new', 'update', 'box_newer', 'held'): w.run(w.pull, [g])
-            elif e.key == pygame.K_x:
+            elif ok and primary(g): w.run(w.pull, [g])
+            elif k == pygame.K_x:
                 up = [x for x in w.games if x['status'] == 'update']; w.failed.clear()
                 w.run(w.pull, up) if len(up) > 1 else w.run(w.look)
-            elif e.key == pygame.K_y and g and w.sync.can_undo(g['man']['id']): ask = True
-        win.s.fill(BG)
+            elif k == pygame.K_y and g and w.sync.can_undo(g['man']['id']): ask = True
+        win.s.fill(BG); win.hot = []
         win.s.blit(win.logo, (round(win.ox + 80 * win.k), round(win.oy + 40 * win.k))); win.text('UPDATER', 510, 66, 44, CYAN, True)
-        if page: draw_key(win, page, w.error); win.button('B', 'Close', 80, 990)
+        if page: draw_key(win, page, w.error); win.button('B', 'Close', win.button('A', 'Open the page again', 80, 990) if PC else 80, 990)
         else:
             up = [x for x in w.games if x['status'] == 'update']
             win.text(headline(w), 1840, 86, 36, RED if w.error and not w.busy else TEXT, right=True)
             draw_list(win, w, sel, ask); x = 80
             if not w.busy:
                 if w.error and not w.games: x = win.button('A', 'Try again', x, 990)
-                elif g and g['status'] in ('new', 'update', 'box_newer', 'held'): x = win.button('A', 'Install' if g['status'] == 'new' else 'Update', x, 990)
+                elif primary(g): x = win.button('A', primary(g), x, 990)
+                if PC and g and primary(g) == 'Update': x = win.button('START', 'Play', x, 990)
                 if g and w.sync.can_undo(g['man']['id']): x = win.button('Y', 'Go back a build', x, 990)
                 x = win.button('X', f'Update all {len(up)}' if len(up) > 1 else 'Look again', x, 990)
             win.button('B', 'Stop and close' if w.now else 'Close', x, 990)

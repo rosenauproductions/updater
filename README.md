@@ -1,16 +1,26 @@
 # Rosenau Productions Updater
 
-Brings the Rosenau Productions games on a Batocera box to their newest build, straight from the internet.
+Installs the Rosenau Productions games and keeps them at their newest build, on Batocera, Windows and Mac. The games are private: the first start asks for a key.
 
 ## Install
 
-On the box press **F1**, open **Applications > xterm** (or connect with SSH), type this line and press Enter:
+**Windows** (10 or 11, 64-bit): download [RosenauUpdater-Windows.zip](https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Windows.zip), right-click it, choose **Extract All**, and start **Rosenau Updater** in the new folder. If Windows shows a blue warning, choose **More info**, then **Run anyway**.
+
+**Mac** (Apple silicon): open **Terminal**, paste this line and press Enter:
+
+```
+curl -L https://github.com/rosenauproductions/updater/raw/main/install-mac | bash
+```
+
+It goes into Applications as **Rosenau Productions Updater**.
+
+**Batocera**: on the box press **F1**, open **Applications > xterm** (or connect with SSH), type this line and press Enter:
 
 ```
 curl -L https://github.com/rosenauproductions/updater/raw/main/install | bash
 ```
 
-Then start **Rosenau Productions Updater** from **Ports**. The first time it shows a square code: scan it with your phone and follow the page to give the box its key.
+On Batocera, then start **Rosenau Productions Updater** from **Ports**. The first time it shows a square code: scan it with your phone and follow the page to give the box its key.
 
 ## Use
 
@@ -20,5 +30,7 @@ It lists every game, with Install or Update beside each one. Saves and settings 
 - **X** updates everything on the box that has a newer build, or looks again when there is nothing to update
 - **Y** goes back to the build before
 - **B** closes
+
+On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.
 
 `RosenauUpdater.sh --auto` updates every installed game without a window. The log is `/userdata/system/logs/rosenau-updater.log`.

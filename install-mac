@@ -1,0 +1,18 @@
+#!/bin/bash
+# Installs the Rosenau Productions Updater on a Mac with Apple silicon:
+#   curl -L https://github.com/rosenauproductions/updater/raw/main/install-mac | bash
+main() {
+  set -e
+  [ "$(uname -s)" = Darwin ] || { echo "This line is for a Mac."; exit 1; }
+  [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || { echo "Sorry, this needs a Mac with Apple silicon (M1 or newer)."; exit 1; }
+  D=/Applications; [ -w "$D" ] || { D="$HOME/Applications"; mkdir -p "$D"; }
+  APP="$D/Rosenau Productions Updater.app"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  echo "Downloading the Rosenau Productions Updater ..."
+  curl -fL --retry 3 -# -o "$T/u.zip" https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Mac.zip
+  ditto -xk "$T/u.zip" "$T"
+  rm -rf "$APP"; mv "$T/Rosenau Productions Updater.app" "$APP"
+  codesign --force --sign - "$APP" 2>/dev/null || true
+  echo "Done: $APP"
+  [ "$1" = --no-start ] || open "$APP"
+}
+main "$@"

@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 # ROSENAU PRODUCTIONS UPDATER: installs our games on this Batocera box and brings them to the newest build.  No arguments: the window.  --auto: no window, update what is installed.
-import os, sys, threading, time, traceback
+import os, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engine
-from engine import SELF, KeyProblem, Stopped, Sync, SyncError
+from engine import PC, PLATFORM, SELF, KeyProblem, Stopped, Sync, SyncError
 
 AGAIN = 77                                                     # exit code: RosenauUpdater.sh starts the new version of this tool
 
 def log(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
+def play(sync, man):
+    # Windows and Mac: this window is also where the games are started
+    p = sync.path(man, man['launcher'])
+    log('starting', p)
+    if PLATFORM == 'mac' and '.app/' in p: subprocess.Popen(['/usr/bin/open', p[:p.index('.app/') + 4]])
+    else: subprocess.Popen([p], cwd=os.path.dirname(p))
+
 def mb(n): return f'{n / 1048576:.0f} MB' if n >= 10 << 20 else f'{n / 1048576:.1f} MB'
 
 
@@ -35,7 +42,9 @@ class Worker:
         games = self.sync.look(); me = next((g for g in games if g['man']['id'] == SELF), None)
         self.games = [g for g in games if g['man']['id'] != SELF]; self.need_key = False
         if me and me['status'] == 'update':
-            self.note = 'Updating the Updater itself'; self.sync.install(me); self.restart = True; return
+            self.note = 'Updating the Updater itself'
+            try: self.sync.install(me); self.restart = True; return
+            except OSError as e: log('cannot update itself here:', e)        # a Mac app that was never moved out of Downloads runs from a read-only place
         self.note = ''
         order = {'update': 0, 'new': 1}
         self.games.sort(key=lambda g: order.get(g['status'], 2))          # what can be done comes first, each group by name
@@ -52,7 +61,7 @@ class Worker:
             except (SyncError, OSError) as e: self.failed[g['man']['id']] = str(e); log(g['man']['id'], e); continue
             self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g['need'] = []
         self.now = None
-        self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
+        if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
 
     def undo(self, g):
         self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None)
@@ -73,8 +82,12 @@ def auto(only=None):
 
 
 if __name__ == '__main__':
+    if PC and '--auto' not in sys.argv:                        # no terminal there: the log goes into a file
+        os.makedirs(engine.HOME, exist_ok=True); sys.stdout = sys.stderr = open(engine.HOME + '/updater.log', 'w', encoding='utf-8', errors='replace')
     if '--auto' in sys.argv: sys.exit(auto(sys.argv[sys.argv.index('--auto') + 1:]))
     try: import pygame
     except ImportError: log('no pygame on this box, updating without a window'); sys.exit(auto())
     import window
-    sys.exit(window.run(Worker(), AGAIN))
+    rc = window.run(Worker(), AGAIN)
+    if rc == AGAIN and PC: subprocess.Popen([sys.executable, os.path.abspath(__file__)]); rc = 0
+    sys.exit(rc)

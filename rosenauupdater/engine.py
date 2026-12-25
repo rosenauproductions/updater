@@ -1,14 +1,24 @@
 # ROSENAU PRODUCTIONS UPDATER engine: compares the games on this box with the online shelf (a private GitHub repo), downloads what differs and swaps it in.
 #
-# The shelf: one branch per game, "game/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
+# The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import gzip, hashlib, io, json, os, shutil, time, urllib.error, urllib.request
+import gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
 API = os.environ.get('UPDATER_API', 'https://api.github.com')
 ES = os.environ.get('UPDATER_ES', 'http://127.0.0.1:1234')
-ROMS = os.environ.get('UPDATER_ROMS', '/userdata/roms')
-HOME = os.environ.get('UPDATER_HOME', '/userdata/system/rosenau-updater')
+PLATFORM = os.environ.get('UPDATER_PLATFORM') or {'win32': 'windows', 'darwin': 'mac'}.get(sys.platform, 'batocera')
+PC = PLATFORM != 'batocera'
+SHELF = {'batocera': 'game', 'windows': 'win', 'mac': 'mac'}[PLATFORM]
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.environ.get('UPDATER_APP', os.path.dirname(HERE))     # Windows and Mac: the folder that holds app/ and python/
+if PLATFORM == 'windows': _data = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'RosenauProductions')
+elif PLATFORM == 'mac': _data = os.path.expanduser('~/Library/Application Support/Rosenau Productions')
+else: _data = ''
+ROMS = os.environ.get('UPDATER_ROMS', os.path.join(_data, 'Games') if PC else '/userdata/roms')
+HOME = os.environ.get('UPDATER_HOME', os.path.join(_data, 'Updater') if PC else '/userdata/system/rosenau-updater')
+CERTS = ssl.create_default_context()
+if os.path.exists(HERE + '/cacert.pem'): CERTS.load_verify_locations(HERE + '/cacert.pem')     # packed with the Windows and Mac versions
 SELF = 'updater'                        # this tool's own id on the shelf
 SPARE = 200 << 20                       # disk space that must stay free
 
@@ -75,7 +85,7 @@ class Sync:
         q = urllib.request.Request(API + path, headers={
             'Authorization': 'Bearer ' + k, 'User-Agent': 'rosenau-updater', 'X-GitHub-Api-Version': '2022-11-28',
             'Accept': 'application/vnd.github.raw+json' if raw else 'application/vnd.github+json'})
-        try: return urllib.request.urlopen(q, timeout=30)
+        try: return urllib.request.urlopen(q, timeout=30, context=CERTS)
         except urllib.error.HTTPError as e:
             if e.code == 401: raise KeyProblem('GitHub does not accept this key any more.')
             if e.code == 404 and path == f'/repos/{REPO}': raise KeyProblem('This key cannot open the game shelf.')
@@ -93,10 +103,11 @@ class Sync:
 
     # ---- what is on the shelf, what is on the box
     def path(self, man, rel):
-        # everything lives in roms/<system>/; a manifest can never reach outside of it
+        # everything lives in roms/<system>/ (PC: Games/, this tool itself: its own folder); a manifest can never reach outside of it
         parts = rel.split('/')
-        if man['system'] not in ('ports', 'dev') or rel.startswith('/') or '\\' in rel or any(p in ('', '.', '..') for p in parts):
+        if man['system'] not in ((PLATFORM,) if PC else ('ports', 'dev')) or rel.startswith('/') or '\\' in rel or ':' in rel or any(p in ('', '.', '..') for p in parts):
             raise SyncError(f'Bad file name on the shelf: {rel}')
+        if PC: return os.path.join(APP if man['id'] == SELF else ROMS, *parts)
         return os.path.join(ROMS, man['system'], *parts)
 
     def local_sha(self, path, size=None):
@@ -110,13 +121,13 @@ class Sync:
 
     def shelf(self):
         out, seen = [], {}
-        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/game?per_page=100'):
-            if not r['ref'].startswith('refs/heads/game/'): continue
+        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/{SHELF}?per_page=100'):
+            if not r['ref'].startswith(f'refs/heads/{SHELF}/'): continue
             commit = r['object']['sha']; man = self.state['manifests'].get(commit)
             if not man:
                 man = self.get(f'/repos/{REPO}/contents/manifest.json?ref={commit}', raw=True)
                 if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer the Updater, skipped"); continue
-            if r['ref'] != 'refs/heads/game/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
+            if r['ref'] != f'refs/heads/{SHELF}/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
             man['commit'] = commit; seen[commit] = man; out.append(man)
         self.state['manifests'] = seen
         return sorted(out, key=lambda m: m['title'].lower())
@@ -211,13 +222,17 @@ class Sync:
         tell(total, total, 'INSTALLING')
         # everything is here and checked: swap.  Data first, programs and the launcher last
         ready.sort(key=lambda r: (r[0]['path'] == man['launcher'], bool(r[0].get('exec'))))
-        prev = f'{HOME}/prev/{gid}'; old = {'version': g['old'] or 'the build before', 'system': man['system'], 'files': []}
+        prev = f'{HOME}/prev/{gid}'; old = {'id': gid, 'version': g['old'] or 'the build before', 'system': man['system'], 'files': []}
         shutil.rmtree(prev, ignore_errors=True); os.makedirs(prev)
         for i, (f, dst, tmp) in enumerate(ready):
             had = os.path.exists(dst)
             old['files'].append({'path': f['path'], 'saved': str(i) if had else None}); write_json(prev + '/prev.json', old)
-            if had: move(dst, f'{prev}/{i}')
-            os.replace(tmp, dst)
+            try:
+                if had: move(dst, f'{prev}/{i}')
+                os.replace(tmp, dst)
+            except PermissionError:                            # Windows does not let go of a running program
+                for _, _, t in ready[i:]: rm(t)
+                raise SyncError(f"Close {man['title']} first, then try again.")
             # a build left waiting as .new would be swapped in over this one by the game's own launcher
             rm(dst + '.new'); rm(dst + '.new.md5')
         for rel in man.get('drop', []):
@@ -257,7 +272,7 @@ class Sync:
         prev = f"{HOME}/prev/{man['id']}"; old = read_json(prev + '/prev.json', None)
         if not old: raise SyncError('There is no older build to go back to.')
         for f in reversed(old['files']):
-            p = self.path({'system': old['system']}, f['path'])
+            p = self.path({'id': man['id'], 'system': old['system']}, f['path'])
             if f['saved'] is None: rm(p)
             elif os.path.exists(f"{prev}/{f['saved']}"): move(f"{prev}/{f['saved']}", p)
         shutil.rmtree(prev, ignore_errors=True)
