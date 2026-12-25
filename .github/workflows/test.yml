@@ -17,6 +17,10 @@ jobs:
           if ("${{ github.ref_name }}" -eq "try") { Copy-Item rosenauupdater\*.py,rosenauupdater\version.txt "Rosenau Productions Updater\app" }
           & "Rosenau Productions Updater\python\python.exe" tests\pc_test.py "Rosenau Productions Updater" shots
           exit $LASTEXITCODE
+      - name: controllers
+        shell: pwsh
+        run: |
+          & "Rosenau Productions Updater\python\python.exe" tests\pads_test.py "Rosenau Productions Updater"; exit $LASTEXITCODE
       - name: a game updates itself
         shell: pwsh
         run: |
@@ -41,6 +45,7 @@ jobs:
           A="$HOME/Applications/Rosenau Productions Updater.app"; [ -d "$A" ] || A="/Applications/Rosenau Productions Updater.app"
           if [ "${{ github.ref_name }}" = try ]; then cp rosenauupdater/*.py rosenauupdater/version.txt "$A/Contents/Resources/app/"; codesign --force --sign - "$A"; fi
           "$A/Contents/Resources/python/bin/python3.12" tests/pc_test.py "$A/Contents/Resources" shots
+          "$A/Contents/Resources/python/bin/python3.12" tests/pads_test.py "$A/Contents/Resources"
           mkdir demo; for v in 1 2; do clang++ -std=c++11 -O2 -DVER=$v tests/demo.cpp -o demo/demo$v; done
           "$A/Contents/Resources/python/bin/python3.12" tests/game_test.py "$A/Contents/Resources" demo shots/self.png
           UPDATER_HOME=$PWD/h UPDATER_SHOT=$PWD/shots/mac-starter.png open -W -n --env UPDATER_HOME=$PWD/h --env UPDATER_SHOT=$PWD/shots/mac-starter.png "$A"

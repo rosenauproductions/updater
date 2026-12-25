@@ -1,0 +1,66 @@
+"""Controllers:  pads_test.py APP_FOLDER.  SDL's own virtual joysticks are plugged into the real window, on any system; a pipe stands in for a Wii remote."""
+import ctypes, glob, os, struct, sys, tempfile, threading, time, types
+app = os.path.abspath(sys.argv[1]); app = app + '/app' if os.path.isdir(app + '/app') else app; sys.path.insert(0, app)
+os.environ.setdefault('UPDATER_HOME', tempfile.mkdtemp()); os.environ['SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS'] = '1'
+import pygame, main, pads, window
+def ok(c, what):
+    if not c: sys.exit('FAILED: ' + what)
+    print('ok', what, flush=True)
+d = os.path.dirname(pygame.__file__)
+libs = [p for pat in ('/../pygame.libs/libSDL2-2*', '/SDL2.dll', '/.dylibs/libSDL2-2*', '/.dylibs/libSDL2.*') for p in glob.glob(d + pat)]
+sdl = ctypes.CDLL(libs[0])
+def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'virtual joystick, kind {kind}'); return i
+calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1}, 'status': 'new', 'need': [], 'bytes': 1} for c in 'abcdef']
+sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False)
+class W:
+    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = ''; only = None; sync = sync; look = 'look'; pull = 'pull'
+    def run(self, f, *a): calls.append((f, a[0][0]['man']['id'] if a else ''))
+make = lambda: window.Win()
+def play(steps):
+    # the real window loop runs here; the steps press buttons from inside its clock
+    calls.clear(); todo = list(steps); real = pygame.time.Clock; t = [time.time() + .5]
+    class C:
+        def __init__(self): self.c = real()
+        def tick(self, n):
+            self.c.tick(n)
+            if todo and time.time() > t[0]: f, wait = todo.pop(0); f(); t[0] = time.time() + wait
+    pygame.time.Clock = C; end = threading.Timer(15, os._exit, (3,)); end.daemon = True; end.start()
+    try: r = window.run(W(), 'again')
+    finally: pygame.time.Clock = real; end.cancel()
+    return [c for c in calls if c[0] == 'pull']
+J = {}
+def grab(n):
+    sdl.SDL_JoystickFromInstanceID.restype = ctypes.c_void_p; J[n] = ctypes.c_void_p(sdl.SDL_JoystickFromInstanceID(n))
+btn = lambda n, b, v: sdl.SDL_JoystickSetVirtualButton(J[n], b, v)
+def press(n, b): return [(lambda: btn(n, b, 1), .1), (lambda: btn(n, b, 0), .25)]
+axis = lambda n, v: sdl.SDL_JoystickSetVirtualAxis(J[n], 1, ctypes.c_int16(v))
+hat = lambda n, v: sdl.SDL_JoystickSetVirtualHat(J[n], 0, v)
+pygame.display.init(); pygame.joystick.init()
+one = plug(1); two = plug(1); raw = plug(3)                 # two gamepads, and an arcade stick SDL has no list for
+ids = [sdl.SDL_JoystickGetDeviceInstanceID(i) for i in (one, two, raw)]
+def opened():
+    for i in ids: grab(i); [btn(i, k, 0) for k in range(15)]         # the last press of the round before was never let go
+p = pads.Pads(main.log); kinds = [p.open[i][0] for i in ids]; print('known to SDL:', kinds); del p
+a, b, c = ids; close = lambda n, known: press(n, 1)
+START = [(opened, .1)]
+ok(play(START + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'player 1: A installs, B closes')
+down = [(lambda: axis(a, 32000), .15), (lambda: axis(a, 0), .3)]
+ok(play(START + down + down + press(b, 0) + close(b, 1)) == [('pull', 'c')], 'left stick twice down, player 2 installs')
+ok(play(START + press(b, 12) + press(a, 12) + press(a, 11) + press(a, 0) + close(a, 1)) == [('pull', 'b')] if kinds[0] else True, 'd-pad')
+ok(play(START + [(lambda: axis(a, 32000), .75), (lambda: axis(a, 0), .3)] + press(a, 0) + close(a, 1))[0][1] in 'cdef', 'a stick held down goes on')
+h = [(lambda: hat(c, 4), .1), (lambda: hat(c, 0), .3)]
+ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick: hat and buttons')
+ok(play(START + [(lambda: btn(a, 4, 1), .1)] + press(a, 6) + [(lambda: btn(a, 4, 0), .1)]) == [], 'Select + Start closes')
+# the same press as key and as pad: once
+key = lambda k: pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k))
+ok(play(START + [(lambda: (btn(a, 0, 1), key(pygame.K_RETURN)), .1), (lambda: btn(a, 0, 0), .3)] + [(lambda: key(pygame.K_DOWN), .01), (lambda: key(pygame.K_DOWN), .3), (lambda: key(pygame.K_ESCAPE), 1)]) == [('pull', 'a')], 'a press that comes twice counts once')
+# plugged in while the window is open
+new = []
+def late(): i = plug(1); new.append(sdl.SDL_JoystickGetDeviceInstanceID(i))
+ok(play([(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
+if sys.platform == 'linux':
+    r, wr = os.pipe(); os.set_blocking(r, False); ev = lambda k, v: os.write(wr, pads.EV.pack(0, 0, 1, k, v)); more = pads.Pads.scan
+    pads.Pads.scan = lambda s: (more(s), s.wii.setdefault('event9', r))
+    w = lambda k: [(lambda: ev(k, 1), .1), (lambda: ev(k, 0), .25)]
+    ok(play(w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
+print('controllers: everything passed')
