@@ -9,11 +9,13 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - shell: bash
+      - uses: actions/checkout@v5
+      - shell: pwsh
         run: |
-          curl -fsSL -o w.zip https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Windows.zip && unzip -q w.zip
-          "Rosenau Productions Updater/python/python.exe" tests/pc_test.py "Rosenau Productions Updater" shots
+          curl.exe -fsSL -o w.zip https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Windows.zip
+          Expand-Archive w.zip .; dir "Rosenau Productions Updater\python"
+          & "Rosenau Productions Updater\python\python.exe" tests\pc_test.py "Rosenau Productions Updater" shots
+          exit $LASTEXITCODE
       - name: the starter itself
         shell: pwsh
         run: |
@@ -24,9 +26,9 @@ jobs:
         if: always()
         with: {name: windows, path: shots}
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           bash install-mac --no-start
           A="$HOME/Applications/Rosenau Productions Updater.app"; [ -d "$A" ] || A="/Applications/Rosenau Productions Updater.app"

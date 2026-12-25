@@ -120,7 +120,7 @@ def draw_list(win, w, sel, ask):
         if g.get('fresh'): t, c = 'Ready to play', GREEN
         if g in w.queue: t, c = 'Next in line', CYAN
         if m['id'] in w.failed: t, c = 'Not updated', RED
-        win.text(f"{m['version']}   {'Ports' if m['system'] == 'ports' else 'Dev Games'}", 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
+        win.text(m['version'] + {'ports': '   Ports', 'dev': '   Dev Games'}.get(m['system'], ''), 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
     if len(games) > 7: win.text(f'{sel + 1} of {len(games)}', 1160, 955, 24, DIM, right=True)
     if not games:
         win.text('No games on the shelf yet.' if not w.busy and not w.error else '', 116, 200, 36, DIM); return
