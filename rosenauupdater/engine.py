@@ -1,0 +1,271 @@
+# ROSENAU PRODUCTIONS UPDATER engine: compares the games on this box with the online shelf (a private GitHub repo), downloads what differs and swaps it in.
+#
+# The shelf: one branch per game, "game/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
+# Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
+import gzip, hashlib, json, os, shutil, time, urllib.error, urllib.request
+
+REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
+API = os.environ.get('UPDATER_API', 'https://api.github.com')
+ES = os.environ.get('UPDATER_ES', 'http://127.0.0.1:1234')
+ROMS = os.environ.get('UPDATER_ROMS', '/userdata/roms')
+HOME = os.environ.get('UPDATER_HOME', '/userdata/system/rosenau-updater')
+SELF = 'updater'                        # this tool's own id on the shelf
+SPARE = 200 << 20                       # disk space that must stay free
+
+
+class SyncError(Exception): pass
+class KeyProblem(SyncError): pass
+class Stopped(SyncError): pass
+
+
+def sha_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
+    return h.hexdigest()
+
+def read_json(path, default):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return default
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.tmp', 'w') as f:
+        json.dump(data, f, indent=1); f.flush(); os.fsync(f.fileno())
+    os.replace(path + '.tmp', path)
+
+def rm(path):
+    try: os.remove(path)
+    except FileNotFoundError: pass
+
+def move(a, b):
+    os.makedirs(os.path.dirname(b), exist_ok=True)
+    try: os.replace(a, b)
+    except OSError: shutil.move(a, b)      # another disk
+
+
+class Sync:
+    # status of a game: new (not on this box) / update / ok / box_newer / held (Chris went back a build) / needs_full
+    def __init__(self, log=print):
+        self.log = log
+        self.state = read_json(HOME + '/state.json', {})
+        for k in ('games', 'hashes', 'manifests'): self.state.setdefault(k, {})
+        self.stop = False
+
+    def save(self): write_json(HOME + '/state.json', self.state)
+
+    # ---- the key and the shelf
+    def key(self):
+        try:
+            with open(HOME + '/key.txt') as f: return f.read().strip()
+        except OSError: return ''
+
+    def set_key(self, key):
+        key = key.strip()
+        if not key or len(key) > 400 or not key.isascii() or not key.isprintable() or ' ' in key: raise KeyProblem('That does not look like a key.')
+        self.get(f'/repos/{REPO}', key=key)
+        os.makedirs(HOME, exist_ok=True)
+        fd = os.open(HOME + '/key.txt', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w') as f: f.write(key + '\n')
+
+    def open(self, path, raw=False, key=None):
+        k = self.key() if key is None else key
+        if not k: raise KeyProblem('This box has no key yet.')
+        q = urllib.request.Request(API + path, headers={
+            'Authorization': 'Bearer ' + k, 'User-Agent': 'rosenau-updater', 'X-GitHub-Api-Version': '2022-11-28',
+            'Accept': 'application/vnd.github.raw+json' if raw else 'application/vnd.github+json'})
+        try: return urllib.request.urlopen(q, timeout=30)
+        except urllib.error.HTTPError as e:
+            if e.code == 401: raise KeyProblem('GitHub does not accept this key any more.')
+            if e.code == 404 and path == f'/repos/{REPO}': raise KeyProblem('This key cannot open the game shelf.')
+            if e.code in (403, 429): raise SyncError('GitHub refused the download (%d). Try again in a while.' % e.code)
+            raise SyncError(f'GitHub answered {e.code}.')
+
+    def get(self, path, raw=False, key=None):
+        for n in range(3):
+            try:
+                with self.open(path, raw, key) as r: return json.load(r)
+            except (OSError, ValueError) as e:
+                self.log(f'{path}: {e}')
+                if n == 2: raise SyncError('No internet, or GitHub cannot be reached.')
+                time.sleep(1 + n)
+
+    # ---- what is on the shelf, what is on the box
+    def path(self, man, rel):
+        # everything lives in roms/<system>/; a manifest can never reach outside of it
+        parts = rel.split('/')
+        if man['system'] not in ('ports', 'dev') or rel.startswith('/') or '\\' in rel or any(p in ('', '.', '..') for p in parts):
+            raise SyncError(f'Bad file name on the shelf: {rel}')
+        return os.path.join(ROMS, man['system'], *parts)
+
+    def local_sha(self, path, size=None):
+        try: st = os.stat(path)
+        except OSError: return None
+        if size is not None and st.st_size != size: return 'size'
+        tag = [st.st_size, st.st_mtime_ns]; c = self.state['hashes'].get(path)
+        if c and c[:2] == tag: return c[2]
+        s = sha_file(path); self.state['hashes'][path] = tag + [s]
+        return s
+
+    def shelf(self):
+        out, seen = [], {}
+        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/game/?per_page=100'):
+            commit = r['object']['sha']; man = self.state['manifests'].get(commit)
+            if not man:
+                man = self.get(f'/repos/{REPO}/contents/manifest.json?ref={commit}', raw=True)
+                if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer the Updater, skipped"); continue
+            if r['ref'] != 'refs/heads/game/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
+            man['commit'] = commit; seen[commit] = man; out.append(man)
+        self.state['manifests'] = seen
+        return sorted(out, key=lambda m: m['title'].lower())
+
+    def differs(self, man):
+        d = []
+        for f in man['files']:
+            p = self.path(man, f['path'])
+            if f.get('keep'):
+                if not os.path.exists(p): d.append(f)
+            elif self.local_sha(p, f['size']) != f['sha256']: d.append(f)
+        return d
+
+    def check(self, man):
+        # partial: the shelf holds only what changed lately, the rest of the game must be on the box already
+        have = os.path.exists(self.path(man, man['launcher'])); rec = self.state['games'].get(man['id'], {})
+        g = {'man': man, 'need': self.differs(man), 'old': rec.get('version', '')}
+        missing = [n['path'] for n in man.get('needs', []) if self.local_sha(self.path(man, n['path']), n['size']) != n['sha256']]
+        g['bytes'] = sum(c['size'] for f in g['need'] for c in f['chunks'])
+        if not g['need'] and not missing and have: g['status'] = 'ok'
+        elif missing or man.get('partial') and not have: g['status'] = 'needs_full'; self.log(f"{man['id']}: not on this box and not on the shelf: {missing}")
+        elif not have: g['status'] = 'new'
+        elif rec.get('held') == man['commit']: g['status'] = 'held'
+        else:
+            # a file that the Updater did not put here, copied after this build went on the shelf, is somebody's newer build
+            mine = rec.get('files', {}); late = False
+            for f in g['need']:
+                p = self.path(man, f['path'])
+                if os.path.exists(p) and self.local_sha(p) != mine.get(f['path']) and os.stat(p).st_mtime > man['published']: late = True
+            g['status'] = 'box_newer' if late else 'update'
+        if g['status'] == 'ok' and rec.get('commit') != man['commit']: self.record(man)
+        return g
+
+    def look(self):
+        games = [self.check(m) for m in self.shelf()]
+        self.state['hashes'] = {p: v for p, v in self.state['hashes'].items() if os.path.exists(p)}
+        self.save()
+        return games
+
+    def record(self, man, **more):
+        self.state['games'][man['id']] = dict(version=man['version'], commit=man['commit'], when=int(time.time()),
+                                              files={f['path']: f['sha256'] for f in man['files'] if not f.get('keep')}, **more)
+
+    # ---- download and install
+    def chunk(self, c, d, tell):
+        dst = f"{d}/{c['sha256']}"
+        if os.path.exists(dst) and os.path.getsize(dst) == c['size'] and sha_file(dst) == c['sha256']: tell(c['size']); return dst
+        err = None
+        for n in range(4):
+            got = 0; h = hashlib.sha256()
+            try:
+                with self.open(f"/repos/{REPO}/git/blobs/{c['blob']}", raw=True) as r, open(dst + '.part', 'wb') as f:
+                    for b in iter(lambda: r.read(1 << 18), b''):
+                        if self.stop: raise Stopped('Stopped.')
+                        f.write(b); h.update(b); got += len(b); tell(len(b))
+                if h.hexdigest() == c['sha256']: os.replace(dst + '.part', dst); return dst
+                err = 'a damaged piece'
+            except (KeyProblem, Stopped): raise
+            except (OSError, SyncError, ValueError) as e: err = e
+            except Exception as e: err = e                    # http.client.IncompleteRead and friends
+            tell(-got); self.log(f"piece {c['sha256'][:8]}: {err}, try {n + 1}"); time.sleep(1 + 2 * n)
+        raise SyncError('The download broke off. Run the Updater again to go on from here.')
+
+    def install(self, g, tell=lambda done, total, what: None):
+        man, need = g['man'], g['need']; gid = man['id']; d = f'{HOME}/staging/{gid}'
+        os.makedirs(d, exist_ok=True)
+        want = {c['sha256'] for f in need for c in f['chunks']}
+        for n in os.listdir(d):
+            if n not in want: rm(f'{d}/{n}')
+        total = g['bytes']; done = [0]
+        room = total + sum(f['size'] for f in need) + SPARE
+        if shutil.disk_usage(HOME).free < room: raise SyncError(f'The disk is too full: {room >> 20} MB must be free.')
+
+        def step(n): done[0] += n; tell(done[0], total, 'DOWNLOADING')
+        ready = []
+        try:
+            for f in need:
+                dst = self.path(man, f['path']); os.makedirs(os.path.dirname(dst), exist_ok=True); tmp = dst + '.gsnew'; ready.append((f, dst, tmp))
+                parts = [self.chunk(c, d, step) for c in f['chunks']]
+                tell(done[0], total, 'UNPACKING')
+                self.join(parts, tmp, f)
+                for c in parts:
+                    if sum(os.path.basename(c) == x['sha256'] for q in need for x in q['chunks']) == 1: rm(c)
+        except BaseException:
+            for _, _, tmp in ready: rm(tmp)
+            raise
+        tell(total, total, 'INSTALLING')
+        # everything is here and checked: swap.  Data first, programs and the launcher last
+        ready.sort(key=lambda r: (r[0]['path'] == man['launcher'], bool(r[0].get('exec'))))
+        prev = f'{HOME}/prev/{gid}'; old = {'version': g['old'] or 'the build before', 'system': man['system'], 'files': []}
+        shutil.rmtree(prev, ignore_errors=True); os.makedirs(prev)
+        for i, (f, dst, tmp) in enumerate(ready):
+            had = os.path.exists(dst)
+            old['files'].append({'path': f['path'], 'saved': str(i) if had else None}); write_json(prev + '/prev.json', old)
+            if had: move(dst, f'{prev}/{i}')
+            os.replace(tmp, dst)
+            # a build left waiting as .new would be swapped in over this one by the game's own launcher
+            rm(dst + '.new'); rm(dst + '.new.md5')
+        for rel in man.get('drop', []):
+            p = self.path(man, rel)
+            if os.path.isfile(p):
+                n = str(len(old['files'])); old['files'].append({'path': rel, 'saved': n}); write_json(prev + '/prev.json', old); move(p, f'{prev}/{n}')
+        shutil.rmtree(d, ignore_errors=True)
+        self.record(man, can_undo=g['status'] != 'new'); self.save()
+        self.log(f"{gid}: {g['old'] or '?'} -> {man['version']}, {len(ready)} files")
+
+    def join(self, parts, tmp, f):
+        class Cat:                                             # the pieces as one stream
+            def __init__(s): s.it = iter(parts); s.f = None
+            def read(s, n=-1):
+                while True:
+                    if s.f is None:
+                        p = next(s.it, None)
+                        if p is None: return b''
+                        s.f = open(p, 'rb')
+                    b = s.f.read(n)
+                    if b: return b
+                    s.f.close(); s.f = None
+        src = gzip.GzipFile(fileobj=Cat()) if f.get('gz') else Cat()
+        h = hashlib.sha256()
+        with open(tmp, 'wb') as o:
+            for b in iter(lambda: src.read(1 << 20), b''): o.write(b); h.update(b)
+            o.flush(); os.fsync(o.fileno())
+        if h.hexdigest() != f['sha256']: raise SyncError(f"{f['path']} came out damaged, nothing was changed.")
+        os.chmod(tmp, 0o755 if f.get('exec') else 0o644)
+
+    def can_undo(self, gid): return bool(self.state['games'].get(gid, {}).get('can_undo')) and os.path.exists(f'{HOME}/prev/{gid}/prev.json')
+
+    def undo(self, man):
+        prev = f"{HOME}/prev/{man['id']}"; old = read_json(prev + '/prev.json', None)
+        if not old: raise SyncError('There is no older build to go back to.')
+        for f in reversed(old['files']):
+            p = self.path({'system': old['system']}, f['path'])
+            if f['saved'] is None: rm(p)
+            elif os.path.exists(f"{prev}/{f['saved']}"): move(f"{prev}/{f['saved']}", p)
+        shutil.rmtree(prev, ignore_errors=True)
+        self.state['games'][man['id']] = {'version': old['version'], 'held': man['commit'], 'files': {}}; self.save()
+        self.log(f"{man['id']}: back to {old['version']}")
+
+    # ---- the Batocera menu
+    def menu(self, mans):
+        # EmulationStation merges the entries into its own gamelist, so its play counts and favourites stay
+        for m in mans:
+            if not m.get('gamelist') or self.state['games'].get(m['id'], {}).get('listed') == m['gamelist']: continue
+            try:
+                q = urllib.request.Request(f"{ES}/addgames/{m['system']}", data=m['gamelist'].encode(), headers={'Content-Type': 'text/xml'})
+                with urllib.request.urlopen(q, timeout=20) as r: self.log(f"menu entry for {m['id']}: {r.status}")
+                self.state['games'][m['id']]['listed'] = m['gamelist']; self.save()
+            except OSError as e: self.log(f"menu entry for {m['id']} failed: {e}")
+
+    def notify(self, text):
+        try: urllib.request.urlopen(urllib.request.Request(ES + '/notify', data=text.encode(), headers={'Content-Type': 'text/plain'}), timeout=5).close()
+        except OSError as e: self.log(f'notify: {e}')

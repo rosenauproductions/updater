@@ -1,0 +1,28 @@
+#!/bin/bash
+# Installs the Rosenau Productions Updater on a Batocera box, into Ports:
+#   curl -L https://github.com/rosenauproductions/updater/raw/main/install | bash
+# Everything is inside main(), so a download that breaks off runs nothing.
+main() {
+  set -e
+  PORTS="${UPDATER_ROMS:-/userdata/roms}/ports"
+  [ -d "$PORTS" ] || { echo "This is not a Batocera box: $PORTS is missing."; exit 1; }
+  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  echo "Downloading the Rosenau Productions Updater ..."
+  curl -fsSL --retry 3 "${UPDATER_TGZ:-https://github.com/rosenauproductions/updater/archive/refs/heads/main.tar.gz}" | tar xz -C "$T" --strip-components=1
+  python3 -m py_compile "$T"/rosenauupdater/*.py; rm -rf "$T/rosenauupdater/__pycache__"
+  mkdir -p "$PORTS/rosenauupdater" "$PORTS/images"
+  cp -f "$T"/rosenauupdater/* "$PORTS/rosenauupdater/"
+  cp -f "$T"/images/* "$PORTS/images/"
+  cp -f "$T"/RosenauUpdater.sh "$T"/RosenauUpdater.sh.keys "$PORTS/"
+  chmod +x "$PORTS/RosenauUpdater.sh"
+  # tell the Batocera menu about it
+  ES="${UPDATER_ES:-http://127.0.0.1:1234}"
+  { echo "<gameList>"; cat "$T/gamelist-entry.xml"; echo "</gameList>"; } > "$T/list.xml"
+  if curl -fsS -m 20 -H 'Content-Type: text/xml' --data-binary @"$T/list.xml" "$ES/addgames/ports" > /dev/null; then
+    curl -fsS -m 20 "$ES/reloadgames" > /dev/null || true
+    echo "Done. Start it from Ports: Rosenau Productions Updater."
+  else
+    echo "Done. Now choose Update gamelists in the Batocera menu, then start it from Ports: Rosenau Productions Updater."
+  fi
+}
+main
