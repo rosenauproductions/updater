@@ -14,13 +14,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path; R = '/repos/rosenauproductions/arcade-builds'; code = 200
         if p == R: b = b'{}'
-        elif f'/matching-refs/heads/{pre}?' in p: b = json.dumps([{'ref': f'refs/heads/{pre}/{i}', 'object': {'sha': (i + m['version']).replace(' ', '')}} for i, m in mans.items()]).encode()
+        elif '/matching-refs/heads?' in p: b = json.dumps([{'ref': 'refs/heads/wiiu/deadquiet', 'object': {'sha': 'dq'}}] + [{'ref': f'refs/heads/{pre}/{i}', 'object': {'sha': (i + m['version']).replace(' ', '')}} for i, m in mans.items()]).encode()
+        elif p.endswith('manifest.json?ref=dq'): b = b'{"title": "DEAD QUIET"}'
         elif '/contents/manifest.json?ref=' in p: b = json.dumps(next(m for i, m in mans.items() if (i + m['version']).replace(' ', '') == p.split('ref=')[1])).encode()
         elif '/git/blobs/' in p: b = blobs[p.rsplit('/', 1)[1]]
         else: b = b'{}'; code = 404
         self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
 srv = ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ.update(UPDATER_API=f'http://127.0.0.1:{srv.server_port}', UPDATER_ROMS=T + '/Games', UPDATER_HOME=T + '/Updater')
+os.environ.update(UPDATER_REQUESTS='http://127.0.0.1:9', UPDATER_API=f'http://127.0.0.1:{srv.server_port}', UPDATER_ROMS=T + '/Games', UPDATER_HOME=T + '/Updater')
 sys.path.insert(0, app + '/app'); import engine, main
 def ok(c, what):
     if not c: sys.exit('FAILED: ' + what)

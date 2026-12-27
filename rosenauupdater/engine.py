@@ -2,14 +2,19 @@
 #
 # The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request
+import gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
 API = os.environ.get('UPDATER_API', 'https://api.github.com')
 ES = os.environ.get('UPDATER_ES', 'http://127.0.0.1:1234')
 PLATFORM = os.environ.get('UPDATER_PLATFORM') or {'win32': 'windows', 'darwin': 'mac'}.get(sys.platform, 'batocera')
 PC = PLATFORM != 'batocera'
-SHELF = {'batocera': 'game', 'windows': 'win', 'mac': 'mac'}[PLATFORM]
+SHELVES = {'game': 'batocera', 'win': 'windows', 'mac': 'mac', 'wiiu': 'wiiu'}
+SHELF = next(k for k, v in SHELVES.items() if v == PLATFORM)
+NAMES = {'batocera': 'Batocera', 'windows': 'Windows', 'mac': 'Mac', 'wiiu': 'Wii U'}
+# where requests for other systems go: ../requests/requests.sql.  This key is public by design, it can only call the functions made there
+ASK = os.environ.get('UPDATER_REQUESTS', 'https://uintlnczobksmowtekbj.supabase.co')
+ASK_KEY = 'sb_publishable_YNaXY-_TaTUk9eAua1CJTg_hqsFIQP9'
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.environ.get('UPDATER_APP', os.path.dirname(HERE))     # Windows and Mac: the folder that holds app/ and python/
 if PLATFORM == 'windows': _data = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'RosenauProductions')
@@ -63,8 +68,8 @@ class Sync:
     def __init__(self, log=print):
         self.log = log
         self.state = read_json(HOME + '/state.json', {})
-        for k in ('games', 'hashes', 'manifests'): self.state.setdefault(k, {})
-        self.stop = False
+        for k in ('games', 'hashes', 'manifests', 'titles', 'requests'): self.state.setdefault(k, {})
+        self.stop = False; self.refs = []
 
     def save(self): write_json(HOME + '/state.json', self.state)
 
@@ -124,7 +129,9 @@ class Sync:
 
     def shelf(self, only=None):
         out, seen = [], {}
-        for r in self.get(f'/repos/{REPO}/git/matching-refs/heads/{SHELF}' + (f'/{only}' if only else '') + '?per_page=100'):
+        refs = self.get(f'/repos/{REPO}/git/matching-refs/heads' + (f'/{SHELF}/{only}' if only else '') + '?per_page=100')
+        if not only: self.refs = refs                          # every system's games at once, others() needs them
+        for r in refs:
             if not r['ref'].startswith(f'refs/heads/{SHELF}/') or only and r['ref'] != f'refs/heads/{SHELF}/{only}': continue
             commit = r['object']['sha']; man = self.state['manifests'].get(commit)
             if not man:
@@ -169,6 +176,46 @@ class Sync:
         self.state['hashes'] = {p: v for p, v in self.state['hashes'].items() if os.path.exists(p)}
         self.save()
         return games
+
+    # ---- games that this system does not have (yet), and asking for them
+    def others(self, here):
+        # every other game, from the shelves of the other systems and from the list in the branch info/games (titles, and games on no shelf at all)
+        out, extra = {}, {}
+        for r in self.refs:
+            p = r['ref'].split('/'); commit = r['object']['sha']
+            if p[2:] == ['info', 'games']:
+                c = self.state.get('list') or ['', {}]
+                if c[0] != commit: c = self.state['list'] = [commit, self.get(f'/repos/{REPO}/contents/games.json?ref={commit}', raw=True)]
+                extra = c[1]
+            elif len(p) == 4 and p[2] in SHELVES and p[3] != SELF and p[3] not in here: out.setdefault(p[3], {})[SHELVES[p[2]]] = commit
+        for gid, e in extra.items():
+            if gid not in here: out.setdefault(gid, {}); self.state['titles'][gid] = e['title']
+        games = []
+        for gid, on in out.items():
+            if gid not in self.state['titles']: self.state['titles'][gid] = self.get(f'/repos/{REPO}/contents/manifest.json?ref={next(iter(on.values()))}', raw=True)['title']
+            made = set(on) | set(extra.get(gid, {}).get('made', []))
+            games.append({'man': {'id': gid, 'title': self.state['titles'][gid], 'version': '', 'system': '', 'published': 0}, 'need': [], 'bytes': 0, 'old': '',
+                          'made': [n for k, n in NAMES.items() if k in made], 'status': 'asked' if self.state['requests'].get(gid, {}).get('on') else 'ask'})
+        for gid in here: self.state['requests'].pop(gid, None)                    # it came: nothing left to ask for
+        self.save()
+        return sorted(games, key=lambda g: g['man']['title'].lower())
+
+    def request(self, gid, on):
+        self.state['requests'][gid] = {'on': on, 'sent': False}; self.save(); return self.send()
+
+    def send(self):
+        # requests wait here until they got through
+        for gid, r in list(self.state['requests'].items()):
+            if r['sent']: continue
+            box = self.state.setdefault('box', str(uuid.uuid4()))
+            q = urllib.request.Request(ASK + '/rest/v1/rpc/request_set', data=json.dumps({'p_box': box, 'p_game': gid, 'p_platform': PLATFORM, 'p_on': r['on']}).encode(),
+                                       headers={'apikey': ASK_KEY, 'Content-Type': 'application/json', 'User-Agent': 'rosenau-updater'})
+            try: urllib.request.urlopen(q, timeout=15, context=CERTS).close()
+            except OSError as e: self.log(f'request for {gid} waits: {e}'); self.save(); return False
+            self.log(f"request for {gid}: {'sent' if r['on'] else 'taken back'}")
+            if r['on']: r['sent'] = True
+            else: del self.state['requests'][gid]
+        self.save(); return True
 
     def record(self, man, **more):
         self.state['games'][man['id']] = dict(version=man['version'], commit=man['commit'], when=int(time.time()),

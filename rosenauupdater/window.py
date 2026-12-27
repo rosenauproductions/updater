@@ -2,7 +2,7 @@
 import os, time, webbrowser
 import pygame
 import qrcodegen
-from engine import PC, VERSION
+from engine import NAMES, PC, PLATFORM, VERSION
 from keypage import KeyPage
 from main import log, mb, play, to_game
 from pads import Pads
@@ -10,7 +10,8 @@ from pads import Pads
 HERE = os.path.dirname(os.path.abspath(__file__))
 BG, PANEL, LINE, TEXT, DIM, CYAN, GREEN, RED = (8, 9, 14), (21, 25, 36), (44, 52, 72), (236, 240, 248), (146, 156, 182), (104, 206, 222), (92, 214, 138), (255, 112, 96)
 STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Install', GREEN), 'box_newer': ('Box has a newer build', DIM),
-          'held': ('Kept on the older build', DIM), 'needs_full': ('Needs a full copy first', DIM)}
+          'held': ('Kept on the older build', DIM), 'needs_full': ('Needs a full copy first', DIM),
+          'ask': (f'Not for {NAMES[PLATFORM]} yet', DIM), 'asked': ('Requested', CYAN)}
 
 
 if PC: STATUS['ok'] = ('Play', TEXT)
@@ -117,12 +118,21 @@ def draw_list(win, w, sel, ask):
         if g.get('fresh'): t, c = 'Ready to play', GREEN
         if g in w.queue: t, c = 'Next in line', CYAN
         if m['id'] in w.failed: t, c = 'Not updated', RED
+        if g['status'] in ('ask', 'asked'):
+            if own(g) and g['status'] == 'ask': t = 'Not in the Updater yet'
+            win.text(where(g), 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True); continue
         win.text(m['version'] + {'ports': '   Ports', 'dev': '   Dev Games'}.get(m['system'], ''), 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
     if len(games) > 7: win.text(f'{sel + 1} of {len(games)}', 1160, 955, 24, DIM, right=True)
     if not games:
         win.text('No games on the shelf yet.' if not w.busy and not w.error else '', 116, 200, 36, DIM); return
     g = games[sel]; m = g['man']; win.rect(1200, 190, 640, 744, PANEL, 14)
     y = win.wrap(m['title'], 1236, 216, 570, 44, TEXT, 2) + 4
+    if g['status'] in ('ask', 'asked'):
+        y = win.wrap(where(g) or 'Not in the Updater on any system yet', 1236, y, 570, 28, CYAN) + 20
+        t = (f'This game runs on {NAMES[PLATFORM]}, but it is not in the Updater yet. Ask for it with one press.' if own(g) else
+             f'There is no version for {NAMES[PLATFORM]} yet. Would you like one? Ask for it with one press.') if g['status'] == 'ask' else \
+            'You asked for this game. It shows up in this list as soon as it is ready.' + (' The request is sent as soon as the internet answers.' if g.get('waits') else '')
+        win.wrap(t, 1236, y, 570, 28, TEXT); return
     win.text(f"{m['version']}, {time.strftime('%d %b %Y', time.localtime(m['published']))}", 1236, y, 28, CYAN); y += 56
     if m['id'] in w.failed: y = win.wrap(w.failed[m['id']], 1236, y, 570, 28, RED) + 16
     if g['status'] == 'needs_full': y = win.wrap('Some of its big files are not on this box, and not on the shelf yet.', 1236, y, 570, 28, TEXT) + 16
@@ -133,6 +143,10 @@ def draw_list(win, w, sel, ask):
     if ask:
         win.rect(500, 400, 920, 260, LINE, 18); win.rect(504, 404, 912, 252, BG, 16)
         win.text('Go back to the build before?', 550, 440, 44, bold=True); win.button('A', 'Yes, go back', 550, 570); win.button('B', 'No', 860, 570)
+
+
+def own(g): return NAMES[PLATFORM] in g['made']
+def where(g): return 'Made for ' + ', '.join(g['made']) if g['made'] else ''
 
 
 def headline(w):
@@ -148,6 +162,7 @@ def headline(w):
 
 def primary(g):
     if g and g['status'] in ('new', 'update', 'box_newer', 'held'): return 'Install' if g['status'] == 'new' else 'Update'
+    if g and g['status'] in ('ask', 'asked'): return 'Request for this platform' if g['status'] == 'ask' else 'Take back the request'
     return 'Play' if PC and g and g['status'] == 'ok' else ''
 
 
@@ -191,6 +206,7 @@ def run(w, again, only=None, renewed=False):
                     except OSError as err: w.failed[g['man']['id']] = f'It would not start: {err}'; log(err)
             elif w.busy: continue
             elif ok and w.error and not w.games: w.run(w.look)
+            elif ok and g and g['status'] in ('ask', 'asked'): w.note = "Sending your request"; w.run(w.request, g)
             elif ok and primary(g): w.run(w.pull, [g])
             elif k == pygame.K_x:
                 up = [x for x in w.games if x['status'] == 'update']; w.failed.clear()

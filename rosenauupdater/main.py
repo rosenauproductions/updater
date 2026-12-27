@@ -49,6 +49,13 @@ class Worker:
         self.note = ''
         order = {'update': 0, 'new': 1}
         self.games.sort(key=lambda g: order.get(g['status'], 2))          # what can be done comes first, each group by name
+        try: self.games = self.games + self.sync.others({g['man']['id'] for g in games})      # last: what other systems have
+        except (SyncError, OSError, KeyError, ValueError) as e: log('games of other systems:', e)
+        self.sync.send()
+
+    def request(self, g):
+        on = g['status'] == 'ask'; g['status'] = 'asked' if on else 'ask'
+        g['waits'] = not self.sync.request(g['man']['id'], on)
 
     def pull(self, games):
         for i, g in enumerate(games):

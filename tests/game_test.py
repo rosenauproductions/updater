@@ -16,7 +16,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self): self.rfile.read(int(self.headers['Content-Length'])); self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
     def do_GET(self):
         p = self.path; hits.append(p); code = 200; sha = man['version'].replace(' ', '')
-        if f'/matching-refs/heads/{pre}' in p: b = json.dumps(H.refs() if H.refs else [{'ref': f'refs/heads/{pre}/demo2', 'object': {'sha': 'other'}}] * ('demo' in p) + [{'ref': f'refs/heads/{pre}/demo', 'object': {'sha': sha}}]).encode()
+        if '/matching-refs/heads' in p: b = json.dumps(H.refs() if H.refs else [{'ref': f'refs/heads/{pre}/demo2', 'object': {'sha': 'other'}}] * ('demo' in p) + [{'ref': f'refs/heads/{pre}/demo', 'object': {'sha': sha}}]).encode()
         elif p.endswith('ref=' + sha): b = json.dumps(man).encode()
         elif '/git/blobs/' in p: b = blobs[p.rsplit('/', 1)[1]]
         else: b = b'{}'; code = 200 if p.endswith('arcade-builds') else 404
