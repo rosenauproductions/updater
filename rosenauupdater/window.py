@@ -70,7 +70,7 @@ class Win:
         for i, l in enumerate((out + [cur])[:lines]): self.text(l, x, y + i * size * 1.35, size, c)
         return y + min(len(out) + 1, lines) * size * 1.35
     def button(self, name, label, x, y):
-        key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p, 'RB': pygame.K_r}[name]
+        key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p, 'RB': pygame.K_r, 'LB': pygame.K_DELETE}[name]
         if PC and not self.pads.any():                               # mouse and keyboard: a plain button
             w = self.font(30, True).size(label)[0] / self.k + 56; main = name == 'A'
             self.rect(x, y - 8, w, 62, CYAN if main else LINE, 12); self.text(label, x + 28, y + 5, 30, BG if main else TEXT, True); self.zone(x, y - 8, w, 62, key)
@@ -148,6 +148,7 @@ def draw_list(win, w, games, sel, tab, ask):
         win.wrap(t, 1236, y, 570, 28, TEXT); return
     win.text(f"{m['version']}, {time.strftime('%d %b %Y', time.localtime(m['published']))}", 1236, y, 28, CYAN); y += 56
     if g.get('late'): y = win.wrap(f'It is in {TABS[tab]} here. Your other machines follow as soon as this one can tell them.', 1236, y, 570, 28, TEXT) + 16
+    if g.get('gone'): y = win.wrap('Uninstalled. Saves and settings are kept, in case you install it again.', 1236, y, 570, 28, TEXT) + 16
     if m['id'] in w.failed: y = win.wrap(w.failed[m['id']], 1236, y, 570, 28, RED) + 16
     if g['status'] == 'needs_full': y = win.wrap('Some of its big files are not on this box, and not on the shelf yet.', 1236, y, 570, 28, TEXT) + 16
     if g['status'] == 'box_newer': y = win.wrap('Somebody copied a build here after this one was made. Press A only if you want the shelf build instead.', 1236, y, 570, 28, TEXT) + 16
@@ -160,6 +161,11 @@ def draw_ask(win, w, g, ask):
     # a question over the list; A = yes, B = no
     to = other(g); stay = stays(w, g); text = ''; yes = 'Yes, go back'
     if ask == 'undo': title = 'Go back to the build before?'
+    elif ask == 'uninstall':
+        title = f"Uninstall {g['man']['title']}?"; yes = 'Yes, uninstall'
+        text = f"This frees {mb(sum(f['size'] for f in g['man']['files']))}. Saves and settings are kept, and you can install it again at any time."
+        if g['status'] == 'box_newer': text = 'The build here is newer than the one in the Updater. It would be gone for good. Saves and settings are kept.'
+        if g['man'].get('partial'): title = 'It cannot be uninstalled here'; yes = ''; text = 'Only its newest files are in the Updater, so it could not be installed again.'
     elif stay: title = f"It stays in {TABS[g['class']]}"; text = stay; yes = ''
     else:
         title = f'Move to {TABS[to]}?'; yes = 'Yes, move it'
@@ -173,6 +179,7 @@ def draw_ask(win, w, g, ask):
 TABS = {'ports': 'Release', 'dev': 'Dev'}                      # the names of the two systems on Batocera are the keys everywhere
 def other(g): return 'dev' if g['class'] == 'ports' else 'ports'
 def stays(w, g): return w.sync.info('games').get(g['man']['id'], {}).get('stays', '')
+def installed(g): return g and g['status'] in ('ok', 'update', 'held', 'box_newer')
 def movable(g): return g and g['status'] not in ('ask', 'asked')
 def own(g): return NAMES[PLATFORM] in g['made']
 def where(g): return 'Made for ' + ', '.join(g['made']) if g['made'] else ''
@@ -225,6 +232,8 @@ def run(w, again, only=None, renewed=False):
             ok, back = k in (pygame.K_RETURN, pygame.K_KP_ENTER), k in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
             if ask:
                 if ok and g and ask == 'undo': w.run(w.undo, g)
+                elif ok and g and ask == 'uninstall':
+                    if not g['man'].get('partial'): w.note = 'Uninstalling'; w.run(w.uninstall, g)
                 elif ok and g and not stays(w, g): w.note = f"Moving to {TABS[other(g)]}"; w.run(w.reclass, g, other(g))
                 if ok or back: ask = ''
             elif back:
@@ -250,6 +259,7 @@ def run(w, again, only=None, renewed=False):
                 w.run(w.pull, up) if len(up) > 1 else w.run(w.look)
             elif k == pygame.K_y and g and movable(g) and w.sync.can_undo(g['man']['id']): ask = 'undo'
             elif k == pygame.K_r and movable(g): ask = 'move'
+            elif k == pygame.K_DELETE and installed(g): ask = 'uninstall'
         win.s.fill(BG); win.hot = []
         win.s.blit(win.logo, (round(win.ox + 80 * win.k), round(win.oy + 40 * win.k))); win.text('UPDATER', 510, 66, 44, CYAN, True)
         win.text(f'Just updated itself to version {VERSION}' if renewed else f'Version {VERSION}', 511, 122, 24, GREEN if renewed else DIM)
@@ -264,6 +274,7 @@ def run(w, again, only=None, renewed=False):
                 if PC and g and primary(g) == 'Update': x = win.button('START', 'Play', x, 990)
                 if g and w.sync.can_undo(g['man']['id']): x = win.button('Y', 'Go back a build', x, 990)
                 if movable(g): x = win.button('RB', f'Move to {TABS[other(g)]}', x, 990)
+                if installed(g): x = win.button('LB', 'Uninstall', x, 990)
                 x = win.button('X', f'Update all {len(up)}' if len(up) > 1 else 'Look again', x, 990)
             win.button('B', 'Stop and close' if w.now else 'Close', x, 990)
             if ask and g: win.hot = []; draw_ask(win, w, g, ask)

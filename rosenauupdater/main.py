@@ -79,7 +79,7 @@ class Worker:
             try: self.sync.install(g, tell)
             except (KeyProblem, Stopped): raise
             except (SyncError, OSError) as e: self.failed[g['man']['id']] = str(e); log(g['man']['id'], e); continue
-            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g['need'] = []
+            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g.pop('gone', None); g['need'] = []
         self.now = None
         if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
 
@@ -90,6 +90,11 @@ class Worker:
         g = next((g for g in self.games if g['man']['id'] == gid), None)
         if g: self.games = [g]
         if g and g['status'] == 'update': self.pull([g])
+
+    def uninstall(self, g):
+        try: self.sync.uninstall(g['man'])
+        finally: g.update(self.sync.check(g['man']))
+        g.pop('fresh', None); g['gone'] = True; self.failed.pop(g['man']['id'], None)
 
     def undo(self, g):
         self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None)

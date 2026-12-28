@@ -45,7 +45,15 @@ g = look()['foo']; ok(g['status'] == 'new', 'offered'); s.install(g); ok(look()[
 game('foo', 'TALLY HO', 'v70', {exe: prog('two'), 'Foo/data/big.pak': blobs[mans['foo']['files'][1]['sha256']]}, exe)
 g = look()['foo']; ok(g['status'] == 'update' and len(g['need']) == 1, 'update found'); s.install(g); ok(started('two'), 'updated and started'); s.undo(g['man']); ok(started('one'), 'went back a build')
 s.state['games'].clear(); s.save(); os.utime(f'{T}/Games/{exe}', (1, 1))
-game('nul', 'NULL ARENA', 'Build 9', {'NullArena/n': b'x'}, 'NullArena/n'); game('bar', 'IRON HARBOR', 'Build 3', {'IronHarbor/i': b'y'}, 'IronHarbor/i'); s.install(look()['bar'])
+game('nula', 'NULL ARENA', 'Build 9', {'NullArena/n': b'x'}, 'NullArena/n'); game('bar', 'IRON HARBOR', 'Build 3', {'IronHarbor/i': b'y'}, 'IronHarbor/i'); s.install(look()['bar'])
+# uninstall
+nul = look()['nula']; s.install(nul); n = T + '/Games/NullArena/n'
+if plat == 'windows' and os.name == 'nt':
+    with open(n, 'rb'):                                       # Windows keeps an open file, like a running game's
+        try: s.uninstall(nul['man']); ok(False, 'running')
+        except engine.SyncError as e: ok('Close' in str(e) and os.path.exists(n), 'a running game is not uninstalled')
+open(T + '/Games/NullArena/save.dat', 'w').write('1'); s.uninstall(nul['man']); ok(not os.path.exists(n) and os.path.exists(T + '/Games/NullArena/save.dat') and look()['nula']['status'] == 'new', 'uninstalled, the save stays')
+os.remove(T + '/Games/NullArena/save.dat'); s.install(look()['nula']); s.uninstall(nul['man']); ok(not os.path.exists(T + '/Games/NullArena') and os.path.isdir(T + '/Games'), 'nothing left without a save')
 def shot(name, **e):
     p = f'{shots}/{plat}-{name}.png'
     if os.path.exists(p): os.remove(p)

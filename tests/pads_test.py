@@ -10,10 +10,10 @@ d = os.path.dirname(pygame.__file__)
 libs = [p for pat in ('/../pygame.libs/libSDL2-2*', '/SDL2.dll', '/.dylibs/libSDL2-2*', '/.dylibs/libSDL2.*') for p in glob.glob(d + pat)]
 sdl = ctypes.CDLL(libs[0])
 def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'virtual joystick, kind {kind}'); return i
-calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1}, 'status': 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
+calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1, 'files': [{'size': 1}]}, 'status': 'ok' if c == 'f' else 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
 sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {})
 class W:
-    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = ''; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'
+    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = ''; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
     def run(self, f, *a): calls.append((f, (a[0][0] if f == 'pull' else a[0])['man']['id'] + (a[1] if f == 'move' else '') if a else ''))
 make = lambda: window.Win()
 def play(steps):
@@ -27,7 +27,7 @@ def play(steps):
     pygame.time.Clock = C; end = threading.Timer(15, os._exit, (3,)); end.daemon = True; end.start()
     try: r = window.run(W(), 'again')
     finally: pygame.time.Clock = real; end.cancel()
-    return [c for c in calls if c[0] in ('pull', 'move')]
+    return [c for c in calls if c[0] in ('pull', 'move', 'uninstall')]
 J = {}
 def grab(n):
     sdl.SDL_JoystickFromInstanceID.restype = ctypes.c_void_p; J[n] = ctypes.c_void_p(sdl.SDL_JoystickFromInstanceID(n))
@@ -53,6 +53,8 @@ ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick
 side = [(lambda: axis(a, 32000, 0), .8), (lambda: axis(a, 0, 0), .3)]
 ok(play(START + side + press(a, 0) + close(a, 1)) == [('pull', 'g')], 'stick to the right: the Dev tab, once')
 ok(play(START + press(b, 14) + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'd-pad right, right shoulder and A: move to Release')
+ok(play(START + press(b, 11) + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
+ok(play(START + press(b, 9) + press(b, 1)) == [] if kinds[1] else True, 'nothing to uninstall: B closes')
 ok(play(START + press(b, 10) + press(b, 1) + press(b, 0) + close(b, 1)) == [('pull', 'a')] if kinds[1] else True, 'B: do not move')
 ok(play(START + [(lambda: hat(c, 2), .1), (lambda: hat(c, 0), .3)] + press(c, 5) + press(c, 0) + close(c, 0)) == [('move', 'gports')], 'arcade stick: the same')
 ok(play(START + [(lambda: btn(a, 4, 1), .1)] + press(a, 6) + [(lambda: btn(a, 4, 0), .1)]) == [], 'Select + Start closes')

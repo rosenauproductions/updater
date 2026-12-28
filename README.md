@@ -31,6 +31,7 @@ It lists every game, with Install or Update beside each one. Saves and settings 
 - **Y** goes back to the build before
 - **Left / right** switches between the tabs **Release** and **Dev**
 - **RB** moves the chosen game to the other tab, on every machine. On Batocera, Release is the system Ports and Dev is the system Dev: the game moves there with its saves, and new builds follow it.
+- **LB** (the Delete key or the Uninstall button on a computer) uninstalls the chosen game. Only what can be downloaded again is removed; saves and changed settings stay for the next time
 - **B** closes
 
 On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.

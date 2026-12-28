@@ -451,6 +451,45 @@ class Sync:
         self.state['games'][man['id']] = {'version': old['version'], 'held': man['commit'], 'files': {}}; self.save()
         self.log(f"{man['id']}: back to {old['version']}")
 
+    # ---- uninstall
+    def lent(self, man):
+        # files of this game that another game reaches through a link: (link, what it points to)
+        out = []; own = {f['path'].split('/')[0] for f in man['files'] if '/' in f['path']}
+        for s in ('ports', 'dev') if not PC else ():
+            d = os.path.join(ROMS, s)
+            for g in os.scandir(d) if os.path.isdir(d) else ():
+                if s == man['system'] and g.name in own: continue
+                for e in [g] + (list(os.scandir(g.path)) if g.is_dir(follow_symlinks=False) else []):
+                    if e.is_symlink(): out.append(os.path.realpath(e.path))
+        return out
+
+    def uninstall(self, man):
+        # only what can be downloaded again goes; saves, changed settings and anything else that is not from the shelf stays for the next time
+        if man.get('partial'): raise SyncError('Only its newest files are in the Updater, so it could not be installed again.')
+        run = self.path(man, man['launcher']); lent = self.lent(man); rec = self.state['games'].get(man['id'], {}); n = size = 0; dirs = {os.path.dirname(run)}
+        same = lambda p, h: os.path.isfile(p) and self.local_sha(p) == h
+        go = [p for f in man['files'] if (p := self.path(man, f['path'])) != run and (not f.get('keep') or same(p, f['sha256']))]
+        go += [p for rel, h in rec.get('files', {}).items() if (p := self.path(man, rel)) not in go and p != run and same(p, h)]      # left from an older build
+        try: rm(run)                                           # first: Windows does not let go of a running game, and then nothing has changed
+        except PermissionError: raise SyncError(f"Close {man['title']} first, then try again.")
+        for p in go:
+            r = os.path.realpath(p)
+            if any(r == t or r.startswith(t + os.sep) for t in lent): self.log('stays, another game uses it:', p); continue
+            try:
+                if os.path.isfile(p): size += os.path.getsize(p); rm(p); n += 1
+            except OSError as e: self.log(f'could not remove {p}: {e}')
+            dirs.add(os.path.dirname(p))
+        base = os.path.join(ROMS, *([] if PC else [man['system']])); shared = {os.path.join(base, x) for x in ('images', 'videos', 'manuals')}
+        for d in sorted(dirs, key=len, reverse=True):
+            while d.startswith(base + os.sep) and d not in shared:
+                try: os.rmdir(d)
+                except OSError: break                          # something is left in it
+                d = os.path.dirname(d)
+        shutil.rmtree(f"{HOME}/prev/{man['id']}", ignore_errors=True); self.state['games'].pop(man['id'], None)
+        self.state['hashes'] = {p: v for p, v in self.state['hashes'].items() if os.path.exists(p)}; self.save()
+        self.log(f"{man['id']}: uninstalled, {n} files, {size >> 20} MB")
+        if not PC: self.remenu(man, man['system'], None)
+
     # ---- the Batocera menu
     def menu(self, mans):
         # EmulationStation merges the entries into its own gamelist, so its play counts and favourites stay
