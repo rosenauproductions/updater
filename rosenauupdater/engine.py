@@ -255,8 +255,7 @@ class Sync:
         for s in ('ports', 'dev'):
             for d in (os.path.join(ROMS, s),) if os.path.isdir(os.path.join(ROMS, s)) else ():
                 for g in os.scandir(d):
-                    for e in [g] + (list(os.scandir(g.path)) if g.is_dir(follow_symlinks=False) else []):
-                        if e.is_symlink() and os.path.exists(e.path): links.append((e.path, os.path.realpath(e.path)))
+                    links += [(p, os.path.realpath(p)) for p in self.links(g) if os.path.exists(p)]
         moved = []
         now = lambda p: next((f'{b}/{n}' + p[len(f'{a}/{n}'):] for n in names if p == f'{a}/{n}' or p.startswith(f'{a}/{n}/')), p)
         try:
@@ -380,7 +379,7 @@ class Sync:
         ready = []
         try:
             for f in need:
-                dst = self.path(man, f['path']); os.makedirs(os.path.dirname(dst), exist_ok=True); tmp = dst + '.gsnew'; ready.append((f, dst, tmp))
+                dst = self.path(man, f['path']); self.folder(os.path.dirname(dst)); tmp = dst + '.gsnew'; ready.append((f, dst, tmp))
                 for c in f['chunks']:
                     if c['sha256'] not in have: have[c['sha256']] = self.chunk(c, d, step)
                 tell(done[0], total, 'UNPACKING')
@@ -414,6 +413,14 @@ class Sync:
         shutil.rmtree(d, ignore_errors=True)
         self.record(man, can_undo=g['status'] != 'new'); self.save()
         self.log(f"{gid}: {g['old'] or '?'} -> {man['version']}, {len(ready)} files")
+
+    def folder(self, d):
+        # a link into another game's folder that is gone: this game gets a folder of its own there
+        x = d
+        while len(x) > len(ROMS):
+            if os.path.islink(x) and not os.path.exists(x): rm(x)
+            x = os.path.dirname(x)
+        os.makedirs(d, exist_ok=True)
 
     def join(self, parts, tmp, f):
         class Cat:                                             # the pieces as one stream
@@ -452,6 +459,16 @@ class Sync:
         self.log(f"{man['id']}: back to {old['version']}")
 
     # ---- uninstall
+    def links(self, g):
+        # the links in a game's folder, down to game/data/music/x
+        near = [(g, 0)]; out = []
+        for e, deep in near:
+            if e.is_symlink(): out.append(e.path)
+            elif deep < 3 and e.is_dir():
+                try: near += [(x, deep + 1) for x in os.scandir(e.path)]
+                except OSError: pass
+        return out
+
     def lent(self, man):
         # files of this game that another game reaches through a link: (link, what it points to)
         out = []; own = {f['path'].split('/')[0] for f in man['files'] if '/' in f['path']}
@@ -459,8 +476,7 @@ class Sync:
             d = os.path.join(ROMS, s)
             for g in os.scandir(d) if os.path.isdir(d) else ():
                 if s == man['system'] and g.name in own: continue
-                for e in [g] + (list(os.scandir(g.path)) if g.is_dir(follow_symlinks=False) else []):
-                    if e.is_symlink(): out.append(os.path.realpath(e.path))
+                out += [os.path.realpath(p) for p in self.links(g)]
         return out
 
     def uninstall(self, man):
