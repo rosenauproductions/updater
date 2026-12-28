@@ -472,14 +472,21 @@ class Sync:
         go += [p for rel, h in rec.get('files', {}).items() if (p := self.path(man, rel)) not in go and p != run and same(p, h)]      # left from an older build
         try: rm(run)                                           # first: Windows does not let go of a running game, and then nothing has changed
         except PermissionError: raise SyncError(f"Close {man['title']} first, then try again.")
+        base = os.path.join(ROMS, *([] if PC else [man['system']])); links = set()
         for p in go:
-            r = os.path.realpath(p)
+            at = base; way = None                              # a folder of this game can be a link into another game's: only the link goes
+            for x in os.path.relpath(p, base).split(os.sep)[:-1]:
+                at = os.path.join(at, x)
+                if os.path.islink(at): way = at; break
+            if way: links.add(way); dirs.add(os.path.dirname(way)); continue
+            r = os.path.realpath(p) if not os.path.islink(p) else p
             if any(r == t or r.startswith(t + os.sep) for t in lent): self.log('stays, another game uses it:', p); continue
             try:
                 if os.path.isfile(p): size += os.path.getsize(p); rm(p); n += 1
             except OSError as e: self.log(f'could not remove {p}: {e}')
             dirs.add(os.path.dirname(p))
-        base = os.path.join(ROMS, *([] if PC else [man['system']])); shared = {os.path.join(base, x) for x in ('images', 'videos', 'manuals')}
+        for l in links: rm(l)
+        shared = {os.path.join(base, x) for x in ('images', 'videos', 'manuals')}
         for d in sorted(dirs, key=len, reverse=True):
             while d.startswith(base + os.sep) and d not in shared:
                 try: os.rmdir(d)
