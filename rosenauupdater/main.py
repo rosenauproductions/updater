@@ -41,17 +41,29 @@ class Worker:
     def look(self):
         self.note = 'Looking for new builds'
         games = self.sync.look(); me = next((g for g in games if g['man']['id'] == SELF), None)
-        self.games = [g for g in games if g['man']['id'] != SELF]; self.need_key = False
+        self.need_key = False
         if me and me['status'] == 'update':
             self.note = f"The Updater updates itself to {me['man']['version']}"
             try: self.sync.install(me); self.restart = True; return
             except OSError as e: log('cannot update itself here:', e)        # a Mac app that was never moved out of Downloads runs from a read-only place
-        self.note = ''
+        self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
+        for g in games: self.sort_in(g)
         order = {'update': 0, 'new': 1}
-        self.games.sort(key=lambda g: order.get(g['status'], 2))          # what can be done comes first, each group by name
-        try: self.games = self.games + self.sync.others({g['man']['id'] for g in games})      # last: what other systems have
+        games.sort(key=lambda g: order.get(g['status'], 2))          # what can be done comes first, each group by name
+        self.games = games
+        try:
+            more = self.sync.others({g['man']['id'] for g in games})      # last: what other systems have
+            for g in more: self.sort_in(g)
+            self.games = games + more
         except (SyncError, OSError, KeyError, ValueError) as e: log('games of other systems:', e)
-        self.sync.send()
+        self.sync.send(); self.sync.send_classes()
+
+    def sort_in(self, g):
+        try: g['class'] = self.sync.kind(g)
+        except (SyncError, OSError, KeyError, ValueError) as e: g['class'] = 'ports'; log(e)
+
+    def reclass(self, g, to):
+        g['late'] = not self.sync.reclass(g, to); g['class'] = to
 
     def request(self, g):
         on = g['status'] == 'ask'; g['status'] = 'asked' if on else 'ask'

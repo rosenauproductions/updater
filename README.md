@@ -29,6 +29,8 @@ It lists every game, with Install or Update beside each one. Saves and settings 
 - **A** installs or updates the chosen game
 - **X** updates everything on the box that has a newer build, or looks again when there is nothing to update
 - **Y** goes back to the build before
+- **Left / right** switches between the tabs **Release** and **Dev**
+- **RB** moves the chosen game to the other tab, on every machine. On Batocera, Release is the system Ports and Dev is the system Dev: the game moves there with its saves, and new builds follow it.
 - **B** closes
 
 On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.

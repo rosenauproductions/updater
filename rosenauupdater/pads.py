@@ -1,12 +1,13 @@
-# Every controller as a few keys: Enter = A, Esc = B, x, y, p = Start, up, down.  Any pad works at any time, not only player 1's.
+# Every controller as a few keys: Enter = A, Esc = B, x, y, p = Start, r = the right shoulder button, tab = Home on a Wii remote, up, down, left, right.  Any pad works at any time, not only player 1's.
 # Known pads come through SDL's controller list (A is the lower button), anything else through the plain joystick, Wii remotes straight from Linux.
 import os, struct, time
 import pygame
 OK, BACK, X, Y, START, UP, DOWN = pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_x, pygame.K_y, pygame.K_p, pygame.K_UP, pygame.K_DOWN
-PAD = {0: OK, 1: BACK, 2: X, 3: Y, 6: START, 11: UP, 12: DOWN}; SELECT = (4, 5)      # SDL's button numbers; 5 = the logo button
-RAW = {0: OK, 1: BACK, 2: X, 3: Y, 7: START}; RAW_SELECT = (6, 8)                    # a joystick SDL does not know: the order of an Xbox pad
-# Wii remote, upright or sideways: A or 2 = OK, B or 1 = back, + = x, - = y
-WII = {304: OK, 258: OK, 305: BACK, 257: BACK, 407: X, 412: Y, 103: UP, 106: UP, 108: DOWN, 105: DOWN}
+LEFT, RIGHT, RB, TAB = pygame.K_LEFT, pygame.K_RIGHT, pygame.K_r, pygame.K_TAB
+PAD = {0: OK, 1: BACK, 2: X, 3: Y, 6: START, 10: RB, 11: UP, 12: DOWN, 13: LEFT, 14: RIGHT}; SELECT = (4, 5)      # SDL's button numbers; 5 = the logo button
+RAW = {0: OK, 1: BACK, 2: X, 3: Y, 5: RB, 7: START}; RAW_SELECT = (6, 8)                    # a joystick SDL does not know: the order of an Xbox pad
+# Wii remote, upright or sideways: A or 2 = OK, B or 1 = back, + = x, - = y, Home = the other tab
+WII = {304: OK, 258: OK, 305: BACK, 257: BACK, 407: X, 412: Y, 316: TAB, 103: UP, 106: UP, 108: DOWN, 105: DOWN}
 EV = struct.Struct('llHHi')
 
 
@@ -64,16 +65,18 @@ class Pads:
         if e.type in (pygame.JOYDEVICEADDED, pygame.CONTROLLERDEVICEADDED): self.scan(); return None
         if e.type == pygame.JOYDEVICEREMOVED: self.open.pop(n, None); self.sel.discard(n); self.down = {s: v for s, v in self.down.items() if s[0] != n}; return None
         if e.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP): return self.press(n, e.button in SELECT, PAD.get(e.button), e.type == pygame.CONTROLLERBUTTONDOWN)
-        if e.type == pygame.CONTROLLERAXISMOTION and e.axis == 1: return self.stick(n, e.value / 32767)
+        if e.type == pygame.CONTROLLERAXISMOTION and e.axis in (0, 1): return self.stick(n, e.value / 32767, e.axis)
         if known is not False: return None                                        # a known pad also sends plain joystick events
         if e.type in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP): return self.press(n, e.button in RAW_SELECT, RAW.get(e.button), e.type == pygame.JOYBUTTONDOWN)
-        if e.type == pygame.JOYHATMOTION: return self.hold((n, 'h'), UP if e.value[1] > 0 else DOWN if e.value[1] < 0 else None)
-        if e.type == pygame.JOYAXISMOTION and e.axis == 1: return self.stick(n, e.value)
+        if e.type == pygame.JOYHATMOTION:
+            side = self.hold((n, 'hx'), RIGHT if e.value[0] > 0 else LEFT if e.value[0] < 0 else None)
+            return self.hold((n, 'h'), UP if e.value[1] > 0 else DOWN if e.value[1] < 0 else None) or side
+        if e.type == pygame.JOYAXISMOTION and e.axis in (0, 1): return self.stick(n, e.value, e.axis)
         return None
 
-    def stick(self, n, v):
-        on = (n, 's') in self.down
-        return self.hold((n, 's'), UP if v < -.6 else DOWN if v > .6 else self.down[(n, 's')][0] if on and abs(v) > .4 else None)
+    def stick(self, n, v, axis):
+        s = (n, 'xy'[axis]); on = s in self.down; less, more = ((LEFT, RIGHT), (UP, DOWN))[axis]
+        return self.hold(s, less if v < -.6 else more if v > .6 else self.down[s][0] if on and abs(v) > .4 else None)
 
     def more(self):
         # once per picture: keys that no event brings
@@ -90,7 +93,7 @@ class Pads:
             except BlockingIOError: pass
             except OSError: os.close(fd); del self.wii[h]; self.down.pop((h, 'b'), None)      # switched off
         for s in self.down.values():
-            if s[1] < now < s[2]: s[1] = now + .12; out.append(s[0])
+            if s[0] in (UP, DOWN) and s[1] < now < s[2]: s[1] = now + .12; out.append(s[0])
         return out
 
     def twice(self, key, src):

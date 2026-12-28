@@ -3,6 +3,7 @@
 # The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
 import gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
+import xml.etree.ElementTree as ET
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
 API = os.environ.get('UPDATER_API', 'https://api.github.com')
@@ -68,7 +69,7 @@ class Sync:
     def __init__(self, log=print):
         self.log = log
         self.state = read_json(HOME + '/state.json', {})
-        for k in ('games', 'hashes', 'manifests', 'titles', 'requests'): self.state.setdefault(k, {})
+        for k in ('games', 'hashes', 'manifests', 'titles', 'requests', 'kinds', 'cloud', 'choice'): self.state.setdefault(k, {})
         self.stop = False; self.refs = []
 
     def save(self): write_json(HOME + '/state.json', self.state)
@@ -139,6 +140,7 @@ class Sync:
                 if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer the Updater, skipped"); continue
             if r['ref'] != f'refs/heads/{SHELF}/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
             man['commit'] = commit; seen[commit] = man; out.append(man)
+            if not PC and man['id'] != SELF: man['system'] = self.chosen(man['id']) or man.setdefault('shelf_system', man['system'])
         if not only: self.state['manifests'] = seen
         return sorted(out, key=lambda m: m['title'].lower())
 
@@ -172,22 +174,141 @@ class Sync:
         return g
 
     def look(self):
-        games = [self.check(m) for m in self.shelf()]
+        self.classes(); mans = self.shelf()
+        if not PC:                                             # moved to the other tab on another machine: the files follow here
+            for m in mans:
+                if self.chosen(m['id']): self.follow(m)
+        games = [self.check(m) for m in mans]
         self.state['hashes'] = {p: v for p, v in self.state['hashes'].items() if os.path.exists(p)}
         self.save()
         return games
 
+    # ---- Release and Dev: 'ports' or 'dev', like the two systems on Batocera.  Publishing says where a game starts, a button in the window moves it for every machine
+    def rpc(self, name, args, timeout=15):
+        q = urllib.request.Request(f'{ASK}/rest/v1/rpc/{name}', data=json.dumps(args).encode(), headers={'apikey': ASK_KEY, 'Content-Type': 'application/json', 'User-Agent': 'rosenau-updater'})
+        with urllib.request.urlopen(q, timeout=timeout, context=CERTS) as r: b = r.read()
+        return json.loads(b) if b.strip() else None
+
+    def chosen(self, gid): return self.state['choice'].get(gid) or self.state['cloud'].get(gid)      # choice: made here and not sent yet
+
+    def info(self, name):
+        # files of the branch info/games, asked for again only when it changes
+        commit = next((r['object']['sha'] for r in self.refs if r['ref'] == 'refs/heads/info/' + name), None); c = self.state.get('info_' + name) or ['', {}]
+        if commit and c[0] != commit:
+            try: c = self.state['info_' + name] = [commit, self.get(f'/repos/{REPO}/contents/{name}.json?ref={commit}', raw=True)]
+            except SyncError as e: self.log(f'{name}: {e}')    # the copy from last time will do
+        return c[1]
+
+    def classes(self):
+        try: self.state['cloud'] = {r['game']: r['class'] for r in self.rpc('class_list', {}, 8) if r['class'] in ('ports', 'dev')}
+        except (OSError, ValueError, KeyError, TypeError) as e: self.log(f'Release and Dev list: {e}')
+
+    def send_classes(self):
+        for gid, c in list(self.state['choice'].items()):
+            try: self.rpc('class_set', {'p_word': self.info('settings').get('word', ''), 'p_game': gid, 'p_class': c})
+            except (OSError, ValueError) as e: self.log(f'{gid} to {c} waits: {e}'); self.save(); return False
+            self.log(f'{gid} is in {c} for every machine'); self.state['cloud'][gid] = c; del self.state['choice'][gid]
+        self.save(); return True
+
+    def kind(self, g):
+        gid = g['man']['id']; c = self.chosen(gid)
+        if c: return c
+        if g['man']['system'] in ('ports', 'dev'): return g['man']['system']
+        e = self.info('games').get(gid, {}).get('class') or self.state['kinds'].get(gid)
+        if not e:                                              # newer than the list: what its Batocera build says
+            ref = next((r['object']['sha'] for r in self.refs if r['ref'] == 'refs/heads/game/' + gid), None)
+            e = self.state['kinds'][gid] = self.get(f'/repos/{REPO}/contents/manifest.json?ref={ref}', raw=True)['system'] if ref else 'ports'
+        return e
+
+    def reclass(self, g, to):
+        man = g['man']; why = self.info('games').get(man['id'], {}).get('stays')
+        if why: raise SyncError(why)
+        if not PC: self.relocate(man, to)
+        self.state['choice'][man['id']] = to; self.save(); return self.send_classes()
+
+    def follow(self, man):
+        other = 'dev' if man['system'] == 'ports' else 'ports'; at = lambda s: os.path.exists(os.path.join(ROMS, s, man['launcher']))
+        if at(man['system']) or not at(other): return
+        to = man['system']; man['system'] = other
+        try: self.relocate(man, to)
+        except (SyncError, OSError) as e: self.log(f"{man['id']} stays in {other}: {e}")
+
+    def relocate(self, man, to):
+        # Batocera: the whole game with its saves goes to the other system's folder.  Everything is a rename on the same disk; when one fails all go back
+        frm = man['system']; a, b = os.path.join(ROMS, frm), os.path.join(ROMS, to); run = man['launcher']
+        if frm == to: return
+        if not os.path.exists(f'{a}/{run}'): man['system'] = to; return               # not on this box
+        entry = self.entry(man, frm); single = {run, run + '.keys'}; whole = set()
+        for f in man['files']:
+            self.path(man, f['path']); top = f['path'].split('/')[0]
+            (whole if '/' in f['path'] and top not in ('images', 'videos', 'manuals') else single).add(top if '/' in f['path'] and top not in ('images', 'videos', 'manuals') else f['path'])
+        if entry is not None:
+            for t in entry:
+                p = (t.text or '').strip()
+                if p.startswith('./') and '..' not in p and p.count('/') == 2 and p.split('/')[1] in ('images', 'videos', 'manuals'): single.add(p[2:])
+        names = [n for n in sorted(whole) + sorted(single) if os.path.lexists(f'{a}/{n}')]
+        for n in names:
+            if os.path.lexists(f'{b}/{n}'):
+                if n in whole or n == run: raise SyncError(f"There is another {n} in {'Ports' if to == 'ports' else 'Dev'} already. Nothing was moved.")
+                rm(f'{b}/{n}')                                 # a picture or a button file left from before
+        links = []                                             # other games that borrow files from this one, and what this one borrows
+        for s in ('ports', 'dev'):
+            for d in (os.path.join(ROMS, s),) if os.path.isdir(os.path.join(ROMS, s)) else ():
+                for g in os.scandir(d):
+                    for e in [g] + (list(os.scandir(g.path)) if g.is_dir(follow_symlinks=False) else []):
+                        if e.is_symlink() and os.path.exists(e.path): links.append((e.path, os.path.realpath(e.path)))
+        moved = []
+        now = lambda p: next((f'{b}/{n}' + p[len(f'{a}/{n}'):] for n in names if p == f'{a}/{n}' or p.startswith(f'{a}/{n}/')), p)
+        try:
+            for n in names: os.makedirs(os.path.dirname(f'{b}/{n}'), exist_ok=True); os.rename(f'{a}/{n}', f'{b}/{n}'); moved.append(n)
+        except OSError as e:
+            for n in reversed(moved): os.rename(f'{b}/{n}', f'{a}/{n}')
+            raise SyncError(f'It could not be moved: {e}')
+        real = os.path.realpath(ROMS)
+        for p, target in links:
+            q, t = now(p), os.path.join(ROMS, os.path.relpath(target, real)) if target.startswith(real + '/') else target
+            t = now(t)
+            if os.path.realpath(q) != os.path.realpath(t):
+                try: os.symlink(t, q + '.gslink'); os.replace(q + '.gslink', q)
+                except OSError as e: self.log(f'link {q}: {e}')
+        self.state['hashes'] = {now(p): v for p, v in self.state['hashes'].items()}
+        prev = f"{HOME}/prev/{man['id']}/prev.json"; old = read_json(prev, None)
+        if old: old['system'] = to; write_json(prev, old)
+        man['system'] = to; self.save(); self.log(f"{man['id']}: moved from {frm} to {to}, {len(names)} files and folders")
+        self.remenu(man, frm, entry)
+
+    def entry(self, man, system):
+        # the game's entry in the Batocera menu: what the box has now (play count, favourite), else what came with the build
+        out = None
+        for src in (lambda: ET.parse(os.path.join(ROMS, system, 'gamelist.xml')).getroot(), lambda: ET.fromstring(man['gamelist'])):
+            try: e = next((g for g in src().iter('game') if g.findtext('path') == './' + man['launcher']), None)
+            except (OSError, ET.ParseError, KeyError): e = None
+            if e is None: continue
+            if out is None: out = e
+            else: out.extend([t for t in e if out.find(t.tag) is None])
+        return out
+
+    def remenu(self, man, frm, entry):
+        def post(what, system, e):
+            x = ET.Element('gameList'); x.append(e)
+            with urllib.request.urlopen(urllib.request.Request(f'{ES}/{what}/{system}', data=ET.tostring(x), headers={'Content-Type': 'text/xml'}), timeout=20) as r: self.log(f"{what} {system}: {r.status}")
+        ghost = os.path.join(ROMS, frm, man['launcher'])       # the menu only forgets a game whose file it can delete
+        try:
+            with open(ghost, 'x'): pass
+            old = ET.Element('game'); ET.SubElement(old, 'path').text = './' + man['launcher']; post('removegames', frm, old)
+        except OSError as e: self.log(f'menu entry in {frm}: {e}')
+        finally: rm(ghost)
+        if entry is None: return
+        try: post('addgames', man['system'], entry); self.state['games'].setdefault(man['id'], {})['listed'] = man.get('gamelist', ''); self.save()
+        except OSError as e: self.log(f"menu entry in {man['system']}: {e}")
+
     # ---- games that this system does not have (yet), and asking for them
     def others(self, here):
         # every other game, from the shelves of the other systems and from the list in the branch info/games (titles, and games on no shelf at all)
-        out, extra = {}, {}
+        out, extra = {}, self.info('games')
         for r in self.refs:
             p = r['ref'].split('/'); commit = r['object']['sha']
-            if p[2:] == ['info', 'games']:
-                c = self.state.get('list') or ['', {}]
-                if c[0] != commit: c = self.state['list'] = [commit, self.get(f'/repos/{REPO}/contents/games.json?ref={commit}', raw=True)]
-                extra = c[1]
-            elif len(p) == 4 and p[2] in SHELVES and p[3] != SELF and p[3] not in here: out.setdefault(p[3], {})[SHELVES[p[2]]] = commit
+            if len(p) == 4 and p[2] in SHELVES and p[3] != SELF and p[3] not in here: out.setdefault(p[3], {})[SHELVES[p[2]]] = commit
         for gid, e in extra.items():
             if gid not in here: out.setdefault(gid, {}); self.state['titles'][gid] = e['title']
         games = []
@@ -208,9 +329,7 @@ class Sync:
         for gid, r in list(self.state['requests'].items()):
             if r['sent']: continue
             box = self.state.setdefault('box', str(uuid.uuid4()))
-            q = urllib.request.Request(ASK + '/rest/v1/rpc/request_set', data=json.dumps({'p_box': box, 'p_game': gid, 'p_platform': PLATFORM, 'p_on': r['on']}).encode(),
-                                       headers={'apikey': ASK_KEY, 'Content-Type': 'application/json', 'User-Agent': 'rosenau-updater'})
-            try: urllib.request.urlopen(q, timeout=15, context=CERTS).close()
+            try: self.rpc('request_set', {'p_box': box, 'p_game': gid, 'p_platform': PLATFORM, 'p_on': r['on']})
             except OSError as e: self.log(f'request for {gid} waits: {e}'); self.save(); return False
             self.log(f"request for {gid}: {'sent' if r['on'] else 'taken back'}")
             if r['on']: r['sent'] = True
