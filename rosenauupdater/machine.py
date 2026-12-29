@@ -6,7 +6,7 @@
 import ctypes, glob, math, os, platform, re, shutil, subprocess, sys
 
 GOOD, SLOW, BAD, UNKNOWN = 'good', 'slow', 'bad', 'unknown'
-NAMES = {GOOD: 'Recommended', SLOW: 'Might be slow', BAD: 'Not recommended', UNKNOWN: 'Not rated yet'}
+NAMES = {GOOD: 'Should run well', SLOW: 'Might be slow', BAD: 'Not recommended', UNKNOWN: 'Not rated yet'}
 ORDER = [GOOD, SLOW, BAD, UNKNOWN]
 # weight: strength for a smooth 1080p picture, the least that is worth trying, memory in GB, processor cores, what it is
 WEIGHTS = {'light': (8, 3, 2, 1, 'a small game'), 'medium': (30, 8, 4, 2, 'a middle-weight 3D game'), 'heavy': (70, 35, 8, 4, 'one of our heaviest 3D games')}
@@ -143,7 +143,7 @@ def specs(p):
     out = [('System', p['os'], '')]
     c = f"{p['cores']} cores" if p['cores'] else ''
     out.append(('Processor', p['cpu'] or 'Not found', c + (f", {p['threads']} threads" if c and p['threads'] and p['threads'] != p['cores'] else '')))
-    s = p['strength']; out.append(('Graphics', p['gpu'] or 'Not found', 'draws without a graphics card, very slow' if s == 1 else share(s) if s else 'its strength is not known to the Updater' if p['gpu'] else ''))
+    s = p['strength']; out.append(('Graphics', p['gpu'] or 'Not found', 'draws without a graphics card, very slow' if s == 1 else share(s) if s else 'its strength is not known to the Installer' if p['gpu'] else ''))
     v = [f"OpenGL {p['gl']}"] if p['gl'] else []
     if p['vram'] and p['vram'] >= .9: v.append(f"{gb(p['vram'])} of video memory")
     if v: out.append(('', ', '.join(v), ''))
@@ -199,7 +199,7 @@ def rate(p, need, size=0, installed=False, speed=None):
     chip = p['gpu'] or 'the graphics chip'
     if s is None:
         v = GOOD if need['weight'] == 'light' and p['gl'] and float(p['gl']) >= 3.3 else UNKNOWN
-        why.append(f'It is {kind}. ' + (f'The Updater does not know how strong {chip} is' + (', but this game needs little.' if v == GOOD else '.')))
+        why.append(f'It is {kind}. ' + (f'The Installer does not know how strong {chip} is' + (', but this game needs little.' if v == GOOD else '.')))
     else:
         v = step(k); much = 'That is enough' if v == GOOD else 'That may be too little for a smooth picture' if v == SLOW else 'That is too weak for it'
         why.append(f"It is {kind}, and {chip} is {'the card in our main arcade' if 'RX 570' in chip else share(s) if s > 1 else 'not a real graphics card'}. " + much + '.')

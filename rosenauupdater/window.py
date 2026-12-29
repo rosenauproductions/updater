@@ -16,7 +16,7 @@ STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Instal
           'ask': (f'Not for {NAMES[PLATFORM]} yet', DIM), 'asked': ('Requested', CYAN)}
 
 
-RATING = {machine.GOOD: GREEN, machine.SLOW: AMBER, machine.BAD: RED, machine.UNKNOWN: DIM}
+RATING = {machine.GOOD: GREEN, machine.SLOW: TEXT, machine.BAD: AMBER, machine.UNKNOWN: DIM}
 if PC: STATUS['ok'] = ('Play', TEXT)
 
 
@@ -26,7 +26,7 @@ class Win:
         pygame.display.init(); pygame.font.init(); self.hot = []
         shot = os.environ.get('UPDATER_SHOT')
         if PC:
-            pygame.display.set_caption('Rosenau Productions Updater'); pygame.display.set_icon(pygame.image.load(HERE + '/icon.png'))
+            pygame.display.set_caption('Rosenau Games Installer and Updater'); pygame.display.set_icon(pygame.image.load(HERE + '/icon.png'))
             w, h = (1920, 1080) if shot else (int(v * .75) for v in pygame.display.get_desktop_sizes()[0])
             self.s = pygame.display.set_mode((min(w, h * 16 // 9), min(h, w * 9 // 16)), pygame.RESIZABLE)
         else:
@@ -34,7 +34,7 @@ class Win:
             pygame.mouse.set_visible(False)
         self.desktop = (1920, 1080) if shot else pygame.display.get_desktop_sizes()[0]; self.pads = Pads(log); self.fit()
     def fit(self):
-        self.s = pygame.display.get_surface(); self.w, self.h = self.s.get_size(); self.k = max(.2, min(self.w / 1920, self.h / 1080)); self.fonts = {}
+        self.s = pygame.display.get_surface(); self.w, self.h = self.s.get_size(); self.k = max(.2, min(self.w / 1920, self.h / 1080)); self.fonts = {}; self.signs = {}
         self.ox = (self.w - 1920 * self.k) / 2; self.oy = (self.h - 1080 * self.k) / 2      # everything is laid out on 1920 x 1080
         i = pygame.image.load(HERE + '/logo.png').convert_alpha(); h = 122 * self.k
         self.logo = pygame.transform.smoothscale(i, (round(i.get_width() * h / i.get_height()), round(h)))
@@ -72,6 +72,16 @@ class Win:
             else: cur = (cur + ' ' + w).strip()
         for i, l in enumerate((out + [cur])[:lines]): self.text(l, x, y + i * size * 1.35, size, c)
         return y + min(len(out) + 1, lines) * size * 1.35
+    def warn(self, x, y, h):
+        # the sign for a game that is not recommended here: a triangle with a !, drawn large and made small, so its edges are smooth
+        n = round(h * self.k)
+        if n not in self.signs:
+            s = pygame.Surface((440, 400), pygame.SRCALPHA); p = [(220, 30), (410, 370), (30, 370)]; pygame.draw.polygon(s, AMBER, p)
+            for a, b in zip(p, p[1:] + p[:1]): pygame.draw.line(s, AMBER, a, b, 40)
+            for a in p: pygame.draw.circle(s, AMBER, a, 24)
+            pygame.draw.polygon(s, BG, [(196, 130), (244, 130), (236, 268), (204, 268)]); pygame.draw.circle(s, BG, (220, 316), 25)
+            self.signs[n] = pygame.transform.smoothscale(s, (max(1, round(n * 1.1)), max(1, n)))
+        self.s.blit(self.signs[n], (round(self.ox + x * self.k), round(self.oy + y * self.k))); return h * 1.1
     def button(self, name, label, x, y):
         key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p}[name]
         if PC and not self.pads.any():                               # mouse and keyboard: a plain button
@@ -117,6 +127,14 @@ def draw_tabs(win, w, tab, ask):
         x += wide + 16
 
 
+def bad(g): return 'rating' in g and g['rating'][0] == machine.BAD
+def legend(win, games):
+    if any(map(bad, games)): win.text('Not recommended for this computer', 90 + win.warn(80, 908, 28), 908, 26, AMBER)
+def verdict(win, v, x, y, size):
+    if v == machine.BAD: x += win.warn(x, y, size) + 12
+    win.text(machine.NAMES[v] + {machine.BAD: ' for this computer', machine.UNKNOWN: ''}.get(v, ' on this computer'), x, y, size, RATING[v], True)
+
+
 def draw_list(win, w, games, sel, tab, ask):
     top = max(0, min(sel - 3, len(games) - 6)); draw_tabs(win, w, tab, ask)
     for r, g in enumerate(games[top:top + 6]):
@@ -124,7 +142,8 @@ def draw_list(win, w, games, sel, tab, ask):
         win.rect(80, y, 1080, 96, PANEL, 14)
         if on: win.rect(80, y, 10, 96, CYAN, 5)
         if not ask: win.zone(80, y, 1080, 96, ('row', i))
-        win.text(m['title'], 116, y + 12, 36, bold=True, width=640)
+        x = 116 + win.text(m['title'], 116, y + 12, 36, bold=True, width=640)
+        if bad(g): win.warn(x + 18, y + 13, 36)
         if g is w.now:
             p = min(1, w.done / w.total) if w.total else 1
             win.text(f'{w.what.capitalize()}  {mb(w.done)} of {mb(w.total)}' + (f'   {mb(w.rate)} a second' if w.what == 'DOWNLOADING' and w.rate else ''), 116, y + 56, 24, CYAN)
@@ -136,19 +155,19 @@ def draw_list(win, w, games, sel, tab, ask):
         if g in w.queue: t, c = 'Next in line', CYAN
         if m['id'] in w.failed: t, c = 'Not updated', RED
         if g['status'] in ('ask', 'asked'):
-            if own(g) and g['status'] == 'ask': t = 'Not in the Updater yet'
+            if own(g) and g['status'] == 'ask': t = 'Not in the Installer yet'
             x = 116 + win.text(TABS[g['class']], 116, y + 56, 24, CYAN if g['class'] == 'ports' else TEXT); win.text(where(g), x + 26, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True); continue
         x = 116 + win.text(m['version'], 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
-        x += 26 + win.text(TABS[g['class']], x + 26, y + 56, 24, CYAN if g['class'] == 'ports' else TEXT)
-        if 'rating' in g: win.text(machine.NAMES[g['rating'][0]], x + 26, y + 56, 24, RATING[g['rating'][0]])
+        win.text(TABS[g['class']], x + 26, y + 56, 24, CYAN if g['class'] == 'ports' else TEXT)
     if len(games) > 6: win.text(f'{sel + 1} of {len(games)}', 1160, 910, 24, DIM, right=True)
+    legend(win, games)
     if not games:
         win.text('' if w.busy or w.error else ('Nothing is installed here yet.' if tab == HAVE else 'Every game is installed.') if not win.show else f'No {TABS[win.show]} games ' + ('are installed here.' if tab == HAVE else 'are missing here.'), 116, 280, 36, DIM); return
     g = games[sel]; m = g['man']; win.rect(1200, 180, 640, 754, PANEL, 14)
     y = win.wrap(m['title'], 1236, 206, 570, 44, TEXT, 2) + 4
     if g['status'] in ('ask', 'asked'):
-        y = win.wrap(where(g) or 'Not in the Updater on any system yet', 1236, y, 570, 28, CYAN) + 20
-        t = (f'This game runs on {NAMES[PLATFORM]}, but it is not in the Updater yet. Ask for it with one press.' if own(g) else
+        y = win.wrap(where(g) or 'Not in the Installer on any system yet', 1236, y, 570, 28, CYAN) + 20
+        t = (f'This game runs on {NAMES[PLATFORM]}, but it is not in the Installer yet. Ask for it with one press.' if own(g) else
              f'There is no version for {NAMES[PLATFORM]} yet. Would you like one? Ask for it with one press.') if g['status'] == 'ask' else \
             'You asked for this game. It shows up in this list as soon as it is ready.' + (' The request is sent as soon as the internet answers.' if g.get('waits') else '')
         win.wrap(t, 1236, y, 570, 28, TEXT); return
@@ -162,7 +181,7 @@ def draw_list(win, w, games, sel, tab, ask):
     if g['status'] == 'box_newer': y = win.wrap('Somebody copied a build here after this one was made. Press A only if you want the shelf build instead.', 1236, y, 570, 28, TEXT) + 16
     if g['need'] and g['status'] != 'needs_full': win.text(f"Download: {mb(g['bytes'])}", 1236, y, 28, TEXT); y += 50
     if 'rating' in g:
-        v, why = g['rating']; win.text(machine.NAMES[v] + (' for this machine' if v in (machine.GOOD, machine.BAD) else ' here'), 1236, y, 30, RATING[v], True); y = win.wrap(why[0], 1236, y + 44, 570, 26, TEXT, 5) + 18
+        v, why = g['rating']; verdict(win, v, 1236, y, 30); y = win.wrap(why[0], 1236, y + 44, 570, 26, TEXT, 5) + 18
     if m.get('notes') and y < 820:
         win.text("What's new", 1236, y, 30, TEXT, True); win.wrap(m['notes'], 1236, y + 46, 570, 28, DIM, max(1, int((880 - y) / 38)))
 
@@ -173,14 +192,16 @@ def suited(w, show=''): return sorted((g for g in w.games if 'rating' in g and (
 def draw_machine(win, w, games, sel, ask):
     # left: every game for this system, the ones that suit this machine first; right: what it is made of, and why the chosen game is where it is
     draw_tabs(win, w, ME, ask); top = max(0, min(sel - 3, len(games) - 6)); p = w.machine
-    if not p: win.text('Looking at this machine' + '.' * (1 + int(time.time() * 2) % 3), 116, 280, 36, DIM); return
+    if not p: win.text('Looking at this computer' + '.' * (1 + int(time.time() * 2) % 3), 116, 280, 36, DIM); return
     for r, g in enumerate(games[top:top + 6]):
         i = top + r; y = 256 + r * 108; v = g['rating'][0]; win.rect(80, y, 1080, 96, PANEL, 14)
         if i == sel: win.rect(80, y, 10, 96, CYAN, 5)
         if not ask: win.zone(80, y, 1080, 96, ('row', i))
-        win.text(g['man']['title'], 116, y + 12, 36, bold=True, width=640); win.text(machine.NAMES[v], 1130, y + 30, 30, RATING[v], right=True)
+        x = 116 + win.text(g['man']['title'], 116, y + 12, 36, bold=True, width=640); win.text(machine.NAMES[v], 1130, y + 30, 30, RATING[v], right=True)
+        if bad(g): win.warn(x + 18, y + 13, 36)
         win.text(TABS[g['class']] + ('' if g['status'] == 'new' else ', installed'), 116, y + 56, 24, DIM)
     if len(games) > 6: win.text(f'{sel + 1} of {len(games)}', 1160, 910, 24, DIM, right=True)
+    legend(win, games)
     win.rect(1200, 180, 640, 754, PANEL, 14); y = 204
     for name, value, more in machine.specs(p):
         win.text(name, 1236, y + 2, 24, DIM); win.text(value, 1390, y, 26, TEXT, True, width=420); y += 34
@@ -201,8 +222,8 @@ def draw_ask(win, w, g, ask):
     elif ask == 'uninstall':
         title = f"Uninstall {g['man']['title']}?"; yes = 'Yes, uninstall'
         text = f"This frees {mb(sum(f['size'] for f in g['man']['files']))}. Saves and settings are kept, and you can install it again at any time."
-        if g['status'] == 'box_newer': text = 'The build here is newer than the one in the Updater. It would be gone for good. Saves and settings are kept.'
-        if g['man'].get('partial'): title = 'It cannot be uninstalled here'; yes = ''; text = 'Only its newest files are in the Updater, so it could not be installed again.'
+        if g['status'] == 'box_newer': text = 'The build here is newer than the one in the Installer. It would be gone for good. Saves and settings are kept.'
+        if g['man'].get('partial'): title = 'It cannot be uninstalled here'; yes = ''; text = 'Only its newest files are in the Installer, so it could not be installed again.'
     elif stay: title = f"It stays in {TABS[g['class']]}"; text = stay; yes = ''
     else:
         title = f'Move to {TABS[to]}?'; yes = 'Yes, move it'
@@ -240,7 +261,7 @@ def draw_menu(win, w, g, acts, at):
 
 ME = 'me'                                                      # the last tab: this machine, and the games that suit it
 HAVE, NOT = 'have', 'not'                                      # the two views before it: what is installed here, and what is not
-VIEWS = {HAVE: 'Installed', NOT: 'Not installed', ME: 'This machine'}
+VIEWS = {HAVE: 'Installed', NOT: 'Not installed', ME: 'This computer'}
 KIND = {'ports': 'Release: good to play', 'dev': 'Dev: still in the works'}
 def listed(w, tab, show=''):
     # show: only the games of one category.  Updates come first, then Release before Dev; games that have no version for this system last
@@ -358,12 +379,12 @@ def run(w, again, only=None, renewed=False):
             elif k == pygame.K_r and movable(g): ask = 'move'
             elif k == pygame.K_DELETE and installed(g): ask = 'uninstall'
         win.s.fill(BG); win.hot = []
-        win.s.blit(win.logo, (round(win.ox + 80 * win.k), round(win.oy + 40 * win.k))); win.text('UPDATER', 510, 66, 44, CYAN, True)
-        win.text(f'Just updated itself to version {VERSION}' if renewed else f'Version {VERSION}', 511, 122, 24, GREEN if renewed else DIM)
+        win.s.blit(win.logo, (round(win.ox + 80 * win.k), round(win.oy + 40 * win.k))); win.text('GAMES INSTALLER', 510, 62, 44, CYAN, True); x = 511 + win.text('and updater', 511, 118, 28, TEXT)
+        win.text(f'Just updated itself to version {VERSION}' if renewed else f'Version {VERSION}', x + 26, 121, 24, GREEN if renewed else DIM)
         if page: draw_key(win, page, w.error); win.button('B', 'Close', win.button('A', 'Open the page again', 80, 990) if PC else 80, 990)
         else:
             up = [x for x in w.games if x['status'] == 'update']
-            win.text(headline(w), 1840, 86, 36, RED if w.error and not w.busy else TEXT, right=True, width=1050)
+            win.text(headline(w), 1840, 86, 36, RED if w.error and not w.busy else TEXT, right=True, width=780)
             games, g = here(); held = g['man']['id'] if g else ''; x = 80; draw_machine(win, w, games, at[tab], ask) if tab == ME else draw_list(win, w, games, at[tab], tab, ask)
             if tab == ME:
                 if g: x = win.button('A', 'Go to this game', x, 990)

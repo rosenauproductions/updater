@@ -395,7 +395,7 @@ class Sync:
             except (OSError, SyncError, ValueError) as e: err = e
             except Exception as e: err = e                    # http.client.IncompleteRead and friends
             tell(-got); self.log(f"piece {c['sha256'][:8]}: {err}, try {n + 1}"); time.sleep(1 + 2 * n)
-        raise SyncError('The download broke off. Run the Updater again to go on from here.')
+        raise SyncError('The download broke off. Run the Installer again to go on from here.')
 
     def install(self, g, tell=lambda done, total, what: None):
         man, need = g['man'], g['need']; gid = man['id']; d = f'{HOME}/staging/{gid}'
@@ -517,7 +517,7 @@ class Sync:
 
     def uninstall(self, man):
         # only what can be downloaded again goes; saves, changed settings and anything else that is not from the shelf stays for the next time
-        if man.get('partial'): raise SyncError('Only its newest files are in the Updater, so it could not be installed again.')
+        if man.get('partial'): raise SyncError('Only its newest files are in the Installer, so it could not be installed again.')
         run = self.path(man, man['launcher']); lent = self.lent(man); rec = self.state['games'].get(man['id'], {}); n = size = 0; dirs = {os.path.dirname(run)}
         same = lambda p, h: os.path.isfile(p) and self.local_sha(p) == h
         go = [p for f in man['files'] if (p := self.path(man, f['path'])) != run and (not f.get('keep') or same(p, f['sha256']))]

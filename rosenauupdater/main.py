@@ -67,7 +67,7 @@ class Worker:
         games = self.sync.look(True); me = next((g for g in games if g['man']['id'] == SELF), None)
         self.need_key = False
         if me and me['status'] == 'update':
-            self.note = f"The Updater updates itself to {me['man']['version']}"
+            self.note = f"The Installer updates itself to {me['man']['version']}"
             try: self.sync.install(me); self.restart = True; return
             except OSError as e: log('cannot update itself here:', e); games = self.sync.look()        # a Mac app that was never moved out of Downloads runs from a read-only place
         self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
@@ -135,14 +135,14 @@ class Worker:
 def auto(only=None):
     s = Sync(log); names = []
     try: games = s.look()
-    except SyncError as e: s.notify(f'Rosenau Updater: {e}'); log(e); return 1
+    except SyncError as e: s.notify(f'Rosenau Games Installer: {e}'); log(e); return 1
     bad = 0
     for g in games:
         if (g['man']['id'] in only) if only else g['status'] == 'update':
             if g['status'] in ('ok', 'needs_full'): continue
             try: s.install(g); s.menu([g['man']]); names.append(f"{g['man']['title']} {g['man']['version']}")
             except (SyncError, OSError) as e: log(g['man']['id'], e); bad = 1
-    s.notify('Rosenau Updater: ' + (', '.join(names) if names else 'a download failed' if bad else 'every game is up to date'))
+    s.notify('Rosenau Games Installer: ' + (', '.join(names) if names else 'a download failed' if bad else 'every game is up to date'))
     return bad
 
 
