@@ -33,7 +33,8 @@ It lists every game, with Install or Update beside each one. Saves and settings 
   - **Move to Dev / Release**: on Batocera, Release is the system Ports and Dev is the system Dev. The game moves there with its saves, on every machine, and new builds follow it
   - **Uninstall** removes only what can be downloaded again; saves and changed settings stay for the next time
 - **X** updates everything that has a newer build, or looks again when there is nothing to update
-- **Left / right** switches between the tabs. **Release** and **Dev** list the games that are not installed or need an update, **Installed** everything that is here, and **This machine** shows what the computer is made of (processor, graphics, OpenGL, memory, screen, free space) and which games it recommends, which might be slow and which it does not recommend, each with the reason. A game that has been played here is judged by the speed in its own log; the rest is an estimate. Nothing about the machine is sent anywhere
+- **Left / right** switches the view: **Installed** (updates first), **Not installed**, and **This machine**, which shows what the computer is made of (processor, graphics, OpenGL, memory, screen, free space) and which games it recommends, which might be slow and which it does not recommend, each with the reason. A game that has been played here is judged by the speed in its own log; the rest is an estimate. Nothing about the machine is sent anywhere
+- Every game has a category: **Release** is good to play, **Dev** is still in the works. **Y** shows only one category, or all
 - **B** closes
 
 On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.

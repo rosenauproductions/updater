@@ -60,4 +60,4 @@ def shot(name, **e):
     p = f'{shots}/{plat}-{name}.png'
     if os.path.exists(p): os.remove(p)
     subprocess.run([sys.executable, app + '/app/main.py'], env=dict(os.environ, UPDATER_SHOT=p, **e), timeout=60); print(open(T + '/Updater/updater.log').read()[-1500:]); ok(os.path.exists(p), 'window: ' + name)
-shot('list'); shot('machine', UPDATER_TAB='me', UPDATER_SHOT_AT='12'); os.remove(T + '/Updater/key.txt'); shot('key')
+shot('list'); shot('not', UPDATER_TAB='not'); shot('machine', UPDATER_TAB='me', UPDATER_SHOT_AT='12'); os.remove(T + '/Updater/key.txt'); shot('key')

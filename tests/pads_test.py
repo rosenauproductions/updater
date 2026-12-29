@@ -43,7 +43,8 @@ def opened():
     for i in ids: grab(i); [btn(i, k, 0) for k in range(15)]         # the last press of the round before was never let go
 p = pads.Pads(main.log); kinds = [p.open[i][0] for i in ids]; print('known to SDL:', kinds); del p
 a, b, c = ids; close = lambda n, known: press(n, 1)
-START = [(opened, .1)]
+key = lambda k: pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k))
+OPEN = [(opened, .1)]; NOT = [(lambda: key(pygame.K_RIGHT), .3)]; START = OPEN + NOT      # it opens with what is installed (f); the others are one step to the right
 ok(play(START + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'player 1: A installs, B closes')
 down = [(lambda: axis(a, 32000), .15), (lambda: axis(a, 0), .3)]
 ok(play(START + down + down + press(b, 0) + close(b, 1)) == [('pull', 'c')], 'left stick twice down, player 2 installs')
@@ -52,28 +53,31 @@ ok(play(START + [(lambda: axis(a, 32000), .75), (lambda: axis(a, 0), .3)] + pres
 h = [(lambda: hat(c, 4), .1), (lambda: hat(c, 0), .3)]
 ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick: hat and buttons')
 side = [(lambda: axis(a, 32000, 0), .8), (lambda: axis(a, 0, 0), .3)]
-ok(play(START + side + press(a, 0) + close(a, 1)) == [('pull', 'g')], 'stick to the right: the Dev tab, once')
-ok(play(START + press(b, 14) + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'd-pad right, right shoulder and A: move to Release')
-have = press(b, 14) + press(b, 14)                          # the Installed tab: only f is here
-ok(play(START + have + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
-ok(play(START + have + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
-ok(play(START + have + press(b, 6) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
-ok(play(START + have + press(b, 6) + press(b, 1) + press(b, 6) + press(b, 6) + close(b, 1)) == [] if kinds[1] else True, 'B or Start closes the menu')
+ok(play(OPEN + side + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'stick to the right: what is not installed, one step only')
+ok(play(START + press(b, 3) + press(b, 3) + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'Y twice: only Dev games; right shoulder and A: move to Release')
+ok(play(OPEN + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
+ok(play(OPEN + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
+# the list sorts itself while a question is open: the answer is for the game it was asked about
+window.play = lambda *a: None                             # Windows and Mac: A starts an installed game, not here
+def status(c, v): games['abcdefgh'.index(c)]['status'] = v
+ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: status('a', 'update'), .3), (lambda: key(pygame.K_RETURN), .3), (lambda: key(pygame.K_ESCAPE), .3)]) == [('uninstall', 'f')], 'another game moves above it: still the same one'); status('a', 'new')
+ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: (status('a', 'ok'), status('f', 'new')), .3), (lambda: key(pygame.K_RETURN), .3)] + [(lambda: key(pygame.K_ESCAPE), .3)] * 2) == [], 'it leaves the list: the question closes'); status('a', 'new'); status('f', 'ok')
+ok(play(OPEN + press(b, 6) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
+ok(play(OPEN + press(b, 6) + press(b, 1) + press(b, 6) + press(b, 6) + close(b, 1)) == [] if kinds[1] else True, 'B or Start closes the menu')
 ok(play(START + press(b, 6) + press(b, 12) + press(b, 0) + press(b, 0) + close(b, 1)) == [('move', 'adev')] if kinds[1] else True, 'a game that is not installed: menu, Move')
 ok(play(START + press(b, 9) + press(b, 1)) == [] if kinds[1] else True, 'nothing to uninstall: B closes')
 ok(play(START + press(b, 10) + press(b, 1) + press(b, 0) + close(b, 1)) == [('pull', 'a')] if kinds[1] else True, 'B: do not move')
-ok(play(START + [(lambda: hat(c, 2), .1), (lambda: hat(c, 0), .3)] + press(c, 5) + press(c, 0) + close(c, 0)) == [('move', 'gports')], 'arcade stick: the same')
+ok(play(START + press(c, 5) + press(c, 0) + close(c, 0)) == [('move', 'adev')], 'arcade stick: the same')
 ok(play(START + [(lambda: btn(a, 4, 1), .1)] + press(a, 6) + [(lambda: btn(a, 4, 0), .1)]) == [], 'Select + Start closes')
 # the same press as key and as pad: once
-key = lambda k: pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k))
 ok(play(START + [(lambda: (btn(a, 0, 1), key(pygame.K_RETURN)), .1), (lambda: btn(a, 0, 0), .3)] + [(lambda: key(pygame.K_DOWN), .01), (lambda: key(pygame.K_DOWN), .3), (lambda: key(pygame.K_ESCAPE), 1)]) == [('pull', 'a')], 'a press that comes twice counts once')
 # plugged in while the window is open
 new = []
 def late(): i = plug(1); new.append(sdl.SDL_JoystickGetDeviceInstanceID(i))
-ok(play([(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
+ok(play(NOT + [(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
 if sys.platform == 'linux':
     r, wr = os.pipe(); os.set_blocking(r, False); ev = lambda k, v: os.write(wr, pads.EV.pack(0, 0, 1, k, v)); more = pads.Pads.scan
     pads.Pads.scan = lambda s: (more(s), s.wii.setdefault('event9', r))
     w = lambda k: [(lambda: ev(k, 1), .1), (lambda: ev(k, 0), .25)]
-    ok(play(w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
+    ok(play(NOT + w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
 print('controllers: everything passed')

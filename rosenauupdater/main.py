@@ -87,7 +87,7 @@ class Worker:
         except (SyncError, OSError, KeyError, ValueError) as e: g['class'] = 'ports'; log(e)
 
     def reclass(self, g, to):
-        g['late'] = not self.sync.reclass(g, to); g['class'] = to; self.said = f"{g['man']['title']} is in {'Release' if to == 'ports' else 'Dev'} now."
+        g['late'] = not self.sync.reclass(g, to); g['class'] = to; self.said = f"{g['man']['title']} is {'Release' if to == 'ports' else 'Dev'} now."
 
     def request(self, g):
         on = g['status'] == 'ask'; g['status'] = 'asked' if on else 'ask'
