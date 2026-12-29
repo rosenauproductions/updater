@@ -5,8 +5,8 @@ from engine import PC, REPO, SyncError
 
 OWNER, NAME = REPO.split('/')
 MAKE = 'https://github.com/settings/personal-access-tokens/new?' + urllib.parse.urlencode(
-    {'name': 'Rosenau Updater box', 'description': 'Lets a Batocera box download finished game builds', 'target_name': OWNER, 'expires_in': 'none', 'contents': 'read'})
-PAGE = '''<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Rosenau Updater</title>
+    {'name': 'Rosenau Games Installer', 'description': 'Lets a Batocera box download finished game builds', 'target_name': OWNER, 'expires_in': 'none', 'contents': 'read'})
+PAGE = '''<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Rosenau Games Installer</title>
 <style>body{font:18px/1.5 system-ui,sans-serif;background:#08090e;color:#e9edf6;max-width:34em;margin:auto;padding:1.2em}a{color:#68cede}
 .b{display:block;width:100%%;box-sizing:border-box;padding:.8em;border:0;border-radius:.5em;background:#68cede;color:#141414;font:bold 1em system-ui;text-align:center;text-decoration:none}
 textarea{width:100%%;box-sizing:border-box;height:6em;font:15px monospace;border-radius:.5em;padding:.6em;margin:.5em 0}li{margin:.7em 0}.m{color:#68cede;font-weight:bold}</style>
@@ -40,7 +40,7 @@ class KeyPage:
                 key = urllib.parse.parse_qs(self.rfile.read(n).decode('ascii', 'replace')).get('key', [''])[0]
                 try: sync.set_key(key)
                 except SyncError as e: return self.out(str(e), FORM)
-                self.out('Done. Go back to the Rosenau Productions Updater.', ''); got()
+                self.out('Done. Go back to the Rosenau Games Installer.', ''); got()
             def log_message(self, *a): pass
         self.srv = ThreadingHTTPServer(('127.0.0.1' if PC else '', 0), H); self.srv.daemon_threads = True
         self.url = f'http://{"127.0.0.1" if PC else my_address()}:{self.srv.server_port}{path}'

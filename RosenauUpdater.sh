@@ -1,5 +1,5 @@
 #!/bin/bash
-# ROSENAU PRODUCTIONS UPDATER - brings the games on this box to the newest build, straight from the internet.  "RosenauUpdater.sh --auto [game ...]" works without a window.
+# ROSENAU GAMES INSTALLER AND UPDATER - brings the games on this box to the newest build, straight from the internet.  "RosenauUpdater.sh --auto [game ...]" works without a window.
 DATA="${UPDATER_DATA:-/userdata}"
 DIR="$(dirname "$(readlink -f "$0")")/rosenauupdater"
 LOG=$DATA/system/logs/rosenau-updater.log

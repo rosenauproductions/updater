@@ -1,6 +1,6 @@
 <game>
 	<path>./RosenauUpdater.sh</path>
-	<name>Rosenau Productions Updater</name>
+	<name>Rosenau Games Installer and Updater</name>
 	<desc>Brings every Rosenau Productions game on this box to its newest build, straight from the internet. Saves and settings stay. New games can be downloaded here too, and a build that does not work out can be taken back.</desc>
 	<image>./images/RosenauUpdater-image.png</image>
 	<marquee>./images/RosenauUpdater-marquee.png</marquee>
