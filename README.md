@@ -29,7 +29,8 @@ It lists every game, with Install or Update beside each one. Saves and settings 
 - **A** installs or updates the chosen game
 - **X** updates everything on the box that has a newer build, or looks again when there is nothing to update
 - **Y** goes back to the build before
-- **Left / right** switches between the tabs **Release** and **Dev**
+- **Left / right** switches between the tabs **Release**, **Dev** and **This machine**
+- **This machine** shows what the computer is made of (processor, graphics, OpenGL, memory, screen, free space) and which games it recommends, which might be slow and which it does not recommend, each with the reason. A game that has been played here is judged by the speed in its own log; the rest is an estimate. Nothing about the machine is sent anywhere
 - **RB** moves the chosen game to the other tab, on every machine. On Batocera, Release is the system Ports and Dev is the system Dev: the game moves there with its saves, and new builds follow it.
 - **LB** (the Delete key or the Uninstall button on a computer) uninstalls the chosen game. Only what can be downloaded again is removed; saves and changed settings stay for the next time
 - **B** closes

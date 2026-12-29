@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # ROSENAU PRODUCTIONS UPDATER: installs our games on this Batocera box and brings them to the newest build.  No arguments: the window.  --auto: no window, update what is installed.
-import os, subprocess, sys, threading, time, traceback
+import os, shutil, subprocess, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import engine
+import engine, machine
 from engine import PC, PLATFORM, SELF, KeyProblem, Stopped, Sync, SyncError
 
 AGAIN = 77                                                     # exit code: RosenauUpdater.sh starts the new version of this tool
@@ -25,6 +25,7 @@ class Worker:
         self.sync = Sync(log); self.games = []; self.note = ''; self.error = ''; self.need_key = False
         self.now = None; self.queue = []; self.done = 0; self.total = 0; self.what = ''; self.rate = 0.0
         self.busy = False; self.changed = []; self.restart = False; self.failed = {}
+        self.machine = None
 
     def run(self, job, *a):
         if self.busy: return
@@ -37,6 +38,25 @@ class Worker:
             except Exception as e: self.error = f'Something went wrong: {e}'; traceback.print_exc()
             self.now = None; self.queue = []; self.busy = False
         threading.Thread(target=go, daemon=True).start()
+
+    def examine(self, screen=None): threading.Thread(target=self.rater, args=(screen,), daemon=True).start()
+
+    def rater(self, screen):
+        # beside everything else: what this machine is made of, then for each game whether it suits it.  A game whose 'rating' is taken out gets a new one
+        fake = os.environ.get('UPDATER_MACHINE'); p = machine.profile(engine.ROMS if os.path.isdir(engine.ROMS) else engine.HOME, screen)
+        if fake: p.update(engine.read_json(fake, {}))
+        self.machine = p; log('this machine:', {k: v for k, v in p.items() if v})
+        while True:
+            for g in [g for g in list(self.games) if 'rating' not in g and g['status'] not in ('ask', 'asked')]:
+                try: g['rating'] = self.rating(g)
+                except Exception as e: g['rating'] = (machine.UNKNOWN, ['It could not be worked out here.']); log('rating', g['man']['id'], repr(e))
+            time.sleep(.2)
+
+    def rating(self, g):
+        m = g['man']; need = {**self.sync.info('games').get(m['id'], {}), **{k: m[k] for k in ('weight', 'gl') if m.get(k)}}
+        here = g['status'] in ('ok', 'update', 'held', 'box_newer'); speed = machine.measured(self.sync.path(m, m['launcher']), m['id'], self.machine['hz']) if here else None
+        self.machine['free'] = shutil.disk_usage(engine.HOME).free
+        return machine.rate(self.machine, need, g['bytes'] + sum(f['size'] for f in g['need']) + engine.SPARE, here, speed)
 
     def look(self):
         self.note = 'Looking for new builds'
@@ -79,7 +99,7 @@ class Worker:
             try: self.sync.install(g, tell)
             except (KeyProblem, Stopped): raise
             except (SyncError, OSError) as e: self.failed[g['man']['id']] = str(e); log(g['man']['id'], e); continue
-            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g.pop('gone', None); g['need'] = []
+            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g.pop('gone', None); g['need'] = []; g.pop('rating', None)
         self.now = None
         if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
 
@@ -94,7 +114,7 @@ class Worker:
     def uninstall(self, g):
         try: self.sync.uninstall(g['man'])
         finally: g.update(self.sync.check(g['man']))
-        g.pop('fresh', None); g['gone'] = True; self.failed.pop(g['man']['id'], None)
+        g.pop('fresh', None); g['gone'] = True; g.pop('rating', None); self.failed.pop(g['man']['id'], None)
 
     def undo(self, g):
         self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None)

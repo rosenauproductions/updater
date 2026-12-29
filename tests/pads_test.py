@@ -13,6 +13,7 @@ def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'
 calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1, 'files': [{'size': 1}]}, 'status': 'ok' if c == 'f' else 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
 sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {})
 class W:
+    def examine(self, *a): pass
     games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = ''; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
     def run(self, f, *a): calls.append((f, (a[0][0] if f == 'pull' else a[0])['man']['id'] + (a[1] if f == 'move' else '') if a else ''))
 make = lambda: window.Win()

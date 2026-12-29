@@ -54,8 +54,10 @@ if plat == 'windows' and os.name == 'nt':
         except engine.SyncError as e: ok('Close' in str(e) and os.path.exists(n), 'a running game is not uninstalled')
 open(T + '/Games/NullArena/save.dat', 'w').write('1'); s.uninstall(nul['man']); ok(not os.path.exists(n) and os.path.exists(T + '/Games/NullArena/save.dat') and look()['nula']['status'] == 'new', 'uninstalled, the save stays')
 os.remove(T + '/Games/NullArena/save.dat'); s.install(look()['nula']); s.uninstall(nul['man']); ok(not os.path.exists(T + '/Games/NullArena') and os.path.isdir(T + '/Games'), 'nothing left without a save')
+import machine; p = machine.profile(T, (1920, 1080)); print(p); ok(p['cpu'] and p['cores'] and p['ram'] > 1 and p['free'] and p['os'] and not p.get('problem') and ('UPDATER_PLATFORM' in os.environ or p['gl'] and p['gpu']), 'the specs of this machine')
+for m in mans.values(): m.update(weight='medium', gl='3.3')
 def shot(name, **e):
     p = f'{shots}/{plat}-{name}.png'
     if os.path.exists(p): os.remove(p)
     subprocess.run([sys.executable, app + '/app/main.py'], env=dict(os.environ, UPDATER_SHOT=p, **e), timeout=60); print(open(T + '/Updater/updater.log').read()[-1500:]); ok(os.path.exists(p), 'window: ' + name)
-shot('list'); os.remove(T + '/Updater/key.txt'); shot('key')
+shot('list'); shot('machine', UPDATER_TAB='me', UPDATER_SHOT_AT='12'); os.remove(T + '/Updater/key.txt'); shot('key')
