@@ -2,7 +2,7 @@
 #
 # The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
+import concurrent.futures, gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
 import xml.etree.ElementTree as ET
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
@@ -37,10 +37,12 @@ class KeyProblem(SyncError): pass
 class Stopped(SyncError): pass
 
 
-def sha_file(path):
+def sha_file(path, step=None):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+            if step: step(len(b))
     return h.hexdigest()
 
 def read_json(path, default):
@@ -70,7 +72,7 @@ class Sync:
         self.log = log
         self.state = read_json(HOME + '/state.json', {})
         for k in ('games', 'hashes', 'manifests', 'titles', 'requests', 'kinds', 'cloud', 'choice'): self.state.setdefault(k, {})
-        self.stop = False; self.refs = []
+        self.stop = False; self.refs = []; self.say = lambda text: None; self.reading = None      # say: what it is doing, for the window; reading: [name, bytes read, bytes in all, last saved]
 
     def save(self): write_json(HOME + '/state.json', self.state)
 
@@ -125,19 +127,34 @@ class Sync:
         if size is not None and st.st_size != size: return 'size'
         tag = [st.st_size, st.st_mtime_ns]; c = self.state['hashes'].get(path)
         if c and c[:2] == tag: return c[2]
-        s = sha_file(path); self.state['hashes'][path] = tag + [s]
+        def step(n):                                           # a slow disk needs minutes for a big game: say so, and keep what is known if the player closes the window
+            if self.stop: raise Stopped('Stopped.')
+            if r := self.reading: r[1] += n; self.say(f'Reading {r[0]}, {min(99, r[1] * 100 // max(1, r[2]))}%')
+        s = sha_file(path, step); self.state['hashes'][path] = tag + [s]; r = self.reading
+        if r and time.time() - r[3] > 5: r[3] = time.time(); self.save()
         return s
+
+    def known(self, man, f):
+        # nothing to read: not here, another size, or read before
+        try: p = self.path(man, f['path']); st = os.stat(p)
+        except (OSError, SyncError): return True
+        return bool(f.get('keep')) or st.st_size != f['size'] or (self.state['hashes'].get(p) or [])[:2] == [st.st_size, st.st_mtime_ns]
 
     def shelf(self, only=None):
         out, seen = [], {}
         refs = self.get(f'/repos/{REPO}/git/matching-refs/heads' + (f'/{SHELF}/{only}' if only else '') + '?per_page=100')
         if not only: self.refs = refs                          # every system's games at once, others() needs them
+        want = [c for r in refs if r['ref'].startswith(f'refs/heads/{SHELF}/') and (not only or r['ref'] == f'refs/heads/{SHELF}/{only}') and (c := r['object']['sha']) not in self.state['manifests']]
+        if want:                                               # the first start: all of them, several at once
+            n = 0
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                for c, man in zip(want, pool.map(lambda c: self.get(f'/repos/{REPO}/contents/manifest.json?ref={c}', raw=True), want)):
+                    n += 1; self.say(f'Reading about the games, {n} of {len(want)}'); self.state['manifests'][c] = man
+            self.save()
         for r in refs:
             if not r['ref'].startswith(f'refs/heads/{SHELF}/') or only and r['ref'] != f'refs/heads/{SHELF}/{only}': continue
-            commit = r['object']['sha']; man = self.state['manifests'].get(commit)
-            if not man:
-                man = self.get(f'/repos/{REPO}/contents/manifest.json?ref={commit}', raw=True)
-                if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer the Updater, skipped"); continue
+            commit = r['object']['sha']; man = self.state['manifests'][commit]
+            if man.get('format') != 1: self.log(f"{r['ref']}: made for a newer Updater, skipped"); continue
             if r['ref'] != f'refs/heads/{SHELF}/' + man['id']: self.log(f"{r['ref']}: wrong id, skipped"); continue
             man['commit'] = commit; seen[commit] = man; out.append(man)
             if not PC and man['id'] != SELF: man['system'] = self.chosen(man['id']) or man.setdefault('shelf_system', man['system'])
@@ -173,12 +190,18 @@ class Sync:
         if g['status'] == 'ok' and rec.get('commit') != man['commit']: self.record(man)
         return g
 
-    def look(self):
-        self.classes(); mans = self.shelf()
+    def look(self, me_first=False):
+        # me_first: a newer Updater comes before the games are read, which can take minutes; the list then holds only the Updater
+        self.classes(); mans = self.shelf(); me = me_first and next((m for m in mans if m['id'] == SELF), None)
+        if me and (g := self.check(me))['status'] == 'update': return [g]
         if not PC:                                             # moved to the other tab on another machine: the files follow here
             for m in mans:
                 if self.chosen(m['id']): self.follow(m)
-        games = [self.check(m) for m in mans]
+        games = []
+        for m in mans:
+            self.reading = [m['title'], 0, sum(f['size'] for f in m['files'] if not self.known(m, f)), time.time()]
+            try: games.append(self.check(m))
+            finally: self.reading = None
         self.state['hashes'] = {p: v for p, v in self.state['hashes'].items() if os.path.exists(p)}
         self.save()
         return games

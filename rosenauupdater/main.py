@@ -59,13 +59,17 @@ class Worker:
         return machine.rate(self.machine, need, g['bytes'] + sum(f['size'] for f in g['need']) + engine.SPARE, here, speed)
 
     def look(self):
-        self.note = 'Looking for new builds'
-        games = self.sync.look(); me = next((g for g in games if g['man']['id'] == SELF), None)
+        self.note = 'Looking for new builds'; self.sync.say = lambda t: setattr(self, 'note', t)
+        try: self.look_up()
+        finally: self.sync.say = lambda t: None
+
+    def look_up(self):
+        games = self.sync.look(True); me = next((g for g in games if g['man']['id'] == SELF), None)
         self.need_key = False
         if me and me['status'] == 'update':
             self.note = f"The Updater updates itself to {me['man']['version']}"
             try: self.sync.install(me); self.restart = True; return
-            except OSError as e: log('cannot update itself here:', e)        # a Mac app that was never moved out of Downloads runs from a read-only place
+            except OSError as e: log('cannot update itself here:', e); games = self.sync.look()        # a Mac app that was never moved out of Downloads runs from a read-only place
         self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
         for g in games: self.sort_in(g)
         order = {'update': 0, 'new': 1}
