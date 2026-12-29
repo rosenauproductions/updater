@@ -6,8 +6,8 @@ OK, BACK, X, Y, START, UP, DOWN = pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_x, 
 LEFT, RIGHT, RB, LB, TAB = pygame.K_LEFT, pygame.K_RIGHT, pygame.K_r, pygame.K_DELETE, pygame.K_TAB
 PAD = {0: OK, 1: BACK, 2: X, 3: Y, 6: START, 9: LB, 10: RB, 11: UP, 12: DOWN, 13: LEFT, 14: RIGHT}; SELECT = (4, 5)      # SDL's button numbers; 5 = the logo button
 RAW = {0: OK, 1: BACK, 2: X, 3: Y, 4: LB, 5: RB, 7: START}; RAW_SELECT = (6, 8)                    # a joystick SDL does not know: the order of an Xbox pad
-# Wii remote, upright or sideways: A or 2 = OK, B or 1 = back, + = x, - = y, Home = the other tab
-WII = {304: OK, 258: OK, 305: BACK, 257: BACK, 407: X, 412: Y, 316: TAB, 103: UP, 106: UP, 108: DOWN, 105: DOWN}
+# Wii remote, upright or sideways: A or 2 = OK, B or 1 = back, + = x, - = the menu, Home = the other tab
+WII = {304: OK, 258: OK, 305: BACK, 257: BACK, 407: X, 412: START, 316: TAB, 103: UP, 106: UP, 108: DOWN, 105: DOWN}
 EV = struct.Struct('llHHi')
 
 

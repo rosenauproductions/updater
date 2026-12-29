@@ -25,11 +25,11 @@ class Worker:
         self.sync = Sync(log); self.games = []; self.note = ''; self.error = ''; self.need_key = False
         self.now = None; self.queue = []; self.done = 0; self.total = 0; self.what = ''; self.rate = 0.0
         self.busy = False; self.changed = []; self.restart = False; self.failed = {}
-        self.machine = None
+        self.machine = None; self.said = ''                      # said: how the last job ended, for the headline
 
     def run(self, job, *a):
         if self.busy: return
-        self.busy = True; self.error = ''; self.sync.stop = False
+        self.busy = True; self.error = self.said = ''; self.sync.stop = False
         def go():
             try: job(*a)
             except KeyProblem as e: self.need_key = True; self.error = '' if not self.sync.key() else str(e); log(e)
@@ -87,7 +87,7 @@ class Worker:
         except (SyncError, OSError, KeyError, ValueError) as e: g['class'] = 'ports'; log(e)
 
     def reclass(self, g, to):
-        g['late'] = not self.sync.reclass(g, to); g['class'] = to
+        g['late'] = not self.sync.reclass(g, to); g['class'] = to; self.said = f"{g['man']['title']} is in {'Release' if to == 'ports' else 'Dev'} now."
 
     def request(self, g):
         on = g['status'] == 'ask'; g['status'] = 'asked' if on else 'ask'
@@ -103,8 +103,9 @@ class Worker:
             try: self.sync.install(g, tell)
             except (KeyProblem, Stopped): raise
             except (SyncError, OSError) as e: self.failed[g['man']['id']] = str(e); log(g['man']['id'], e); continue
-            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; g.pop('gone', None); g['need'] = []; g.pop('rating', None)
+            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; self.said = f"{g['man']['title']} is " + ('repaired.' if g.pop('repair', None) else 'ready to play.'); g.pop('gone', None); g['need'] = []; g.pop('rating', None)
         self.now = None
+        if len(games) > 1 and self.said: self.said = 'The updates are installed.'
         if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])
 
     def only(self, gid):
@@ -118,10 +119,17 @@ class Worker:
     def uninstall(self, g):
         try: self.sync.uninstall(g['man'])
         finally: g.update(self.sync.check(g['man']))
-        g.pop('fresh', None); g['gone'] = True; g.pop('rating', None); self.failed.pop(g['man']['id'], None)
+        g.pop('fresh', None); g['gone'] = True; g.pop('repair', None); g.pop('rating', None); self.said = f"{g['man']['title']} is uninstalled."; self.failed.pop(g['man']['id'], None)
 
     def undo(self, g):
-        self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None)
+        self.sync.undo(g['man']); g.update(self.sync.check(g['man'])); g.pop('fresh', None); self.said = f"{g['man']['title']} is back on the build before."
+
+    def verify(self, g):
+        self.sync.say = lambda t: setattr(self, 'note', t)
+        try: g.pop('repair', None); g.update(self.sync.verify(g['man']))
+        finally: self.sync.say = lambda t: None
+        t = g['man']['title']; n = len(g['need']); g.pop('rating', None)
+        self.said = f"{t}: all {len(g['man']['files'])} files are right." if not n else f"{t}: {n} file{'s are' if n > 1 else ' is'} damaged or missing." if g.get('repair') else f"{t}: {n} file{'s' if n > 1 else ''} differ{'' if n > 1 else 's'} from the newest build."
 
 
 def auto(only=None):

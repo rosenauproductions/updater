@@ -26,13 +26,14 @@ On Batocera, then start **Rosenau Productions Updater** from **Ports**. The firs
 
 It lists every game, with Install or Update beside each one. Saves and settings stay.
 
-- **A** installs or updates the chosen game
-- **X** updates everything on the box that has a newer build, or looks again when there is nothing to update
-- **Y** goes back to the build before
-- **Left / right** switches between the tabs **Release**, **Dev** and **This machine**
-- **This machine** shows what the computer is made of (processor, graphics, OpenGL, memory, screen, free space) and which games it recommends, which might be slow and which it does not recommend, each with the reason. A game that has been played here is judged by the speed in its own log; the rest is an estimate. Nothing about the machine is sent anywhere
-- **RB** moves the chosen game to the other tab, on every machine. On Batocera, Release is the system Ports and Dev is the system Dev: the game moves there with its saves, and new builds follow it.
-- **LB** (the Delete key or the Uninstall button on a computer) uninstalls the chosen game. Only what can be downloaded again is removed; saves and changed settings stay for the next time
+- **A** is yes: it installs, updates or repairs the chosen game, and answers questions
+- **Start** (the + button on a Wii U, the Menu button or `P` on a computer) opens a menu for the chosen game:
+  - **Check files** reads every file again and finds damaged or missing ones; **Repair** then downloads only those
+  - **Go back a build** brings back the build before
+  - **Move to Dev / Release**: on Batocera, Release is the system Ports and Dev is the system Dev. The game moves there with its saves, on every machine, and new builds follow it
+  - **Uninstall** removes only what can be downloaded again; saves and changed settings stay for the next time
+- **X** updates everything that has a newer build, or looks again when there is nothing to update
+- **Left / right** switches between the tabs. **Release** and **Dev** list the games that are not installed or need an update, **Installed** everything that is here, and **This machine** shows what the computer is made of (processor, graphics, OpenGL, memory, screen, free space) and which games it recommends, which might be slow and which it does not recommend, each with the reason. A game that has been played here is judged by the speed in its own log; the rest is an estimate. Nothing about the machine is sent anywhere
 - **B** closes
 
 On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.

@@ -185,10 +185,22 @@ class Sync:
             mine = rec.get('files', {}); late = False
             for f in g['need']:
                 p = self.path(man, f['path'])
-                if os.path.exists(p) and self.local_sha(p) != mine.get(f['path']) and os.stat(p).st_mtime > man['published']: late = True
-            g['status'] = 'box_newer' if late else 'update'
+                if f['path'] not in rec.get('broken', []) and os.path.exists(p) and self.local_sha(p) != mine.get(f['path']) and os.stat(p).st_mtime > man['published']: late = True
+            g['status'] = 'box_newer' if late else 'update'; g['repair'] = not late and rec.get('commit') == man['commit']      # repair: this very build, with files missing or damaged
         if g['status'] == 'ok' and rec.get('commit') != man['commit']: self.record(man)
         return g
+
+    def verify(self, man):
+        # reads every file of an installed game again, also those that look untouched: a card or a disk can go bad.  Gives the game as check() does, and how many files are wrong
+        old = self.state['hashes']; mine = {self.path(man, f['path']): f for f in man['files'] if not f.get('keep')}; rec = self.state['games'].get(man['id'], {}); was = self.check(man)['status']
+        tags = {p: old.pop(p) for p in mine if p in old}
+        try:
+            self.reading = [man['title'], 0, sum(f['size'] for f in man['files'] if not self.known(man, f)), time.time()]
+            for p, f in mine.items(): self.local_sha(p, f['size'])
+        except BaseException: old.update({p: t for p, t in tags.items() if p not in old}); raise
+        finally: self.reading = None
+        if was != 'box_newer' and rec.get('commit') == man['commit']: rec['broken'] = [f['path'] for p, f in mine.items() if self.local_sha(p, f['size']) != f['sha256']]
+        g = self.check(man); self.save(); self.log(f"{man['id']}: files checked, {len(g['need'])} differ from the shelf: {[f['path'] for f in g['need']][:9]}"); return g
 
     def look(self, me_first=False):
         # me_first: a newer Updater comes before the games are read, which can take minutes; the list then holds only the Updater
@@ -416,25 +428,26 @@ class Sync:
         tell(total, total, 'INSTALLING')
         # everything is here and checked: swap.  Data first, programs and the launcher last
         ready.sort(key=lambda r: (r[0]['path'] == man['launcher'], bool(r[0].get('exec'))))
+        fix = g.get('repair'); undo = self.can_undo(gid)         # a repair keeps the build before, and no copy of the damaged files
         prev = f'{HOME}/prev/{gid}'; old = {'id': gid, 'version': g['old'] or 'the build before', 'system': man['system'], 'files': []}
-        shutil.rmtree(prev, ignore_errors=True); os.makedirs(prev)
+        if not fix: shutil.rmtree(prev, ignore_errors=True); os.makedirs(prev)
         for i, (f, dst, tmp) in enumerate(ready):
             had = os.path.exists(dst)
-            old['files'].append({'path': f['path'], 'saved': str(i) if had else None}); write_json(prev + '/prev.json', old)
+            if not fix: old['files'].append({'path': f['path'], 'saved': str(i) if had else None}); write_json(prev + '/prev.json', old)
             try:
-                if had: move(dst, f'{prev}/{i}')
+                if had and not fix: move(dst, f'{prev}/{i}')
                 os.replace(tmp, dst)
             except PermissionError:                            # Windows does not let go of a running program
                 for _, _, t in ready[i:]: rm(t)
                 raise SyncError(f"Close {man['title']} first, then try again.")
             # a build left waiting as .new would be swapped in over this one by the game's own launcher
             rm(dst + '.new'); rm(dst + '.new.md5')
-        for rel in man.get('drop', []):
+        for rel in man.get('drop', []) if not fix else ():
             p = self.path(man, rel)
             if os.path.isfile(p):
                 n = str(len(old['files'])); old['files'].append({'path': rel, 'saved': n}); write_json(prev + '/prev.json', old); move(p, f'{prev}/{n}')
         shutil.rmtree(d, ignore_errors=True)
-        self.record(man, can_undo=g['status'] != 'new'); self.save()
+        self.record(man, can_undo=undo if fix else g['status'] != 'new'); self.save()
         self.log(f"{gid}: {g['old'] or '?'} -> {man['version']}, {len(ready)} files")
 
     def folder(self, d):

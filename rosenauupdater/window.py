@@ -73,7 +73,7 @@ class Win:
         for i, l in enumerate((out + [cur])[:lines]): self.text(l, x, y + i * size * 1.35, size, c)
         return y + min(len(out) + 1, lines) * size * 1.35
     def button(self, name, label, x, y):
-        key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p, 'RB': pygame.K_r, 'LB': pygame.K_DELETE}[name]
+        key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p}[name]
         if PC and not self.pads.any():                               # mouse and keyboard: a plain button
             w = self.font(30, True).size(label)[0] / self.k + 56; main = name == 'A'
             self.rect(x, y - 8, w, 62, CYAN if main else LINE, 12); self.text(label, x + 28, y + 5, 30, BG if main else TEXT, True); self.zone(x, y - 8, w, 62, key)
@@ -106,8 +106,8 @@ def draw_key(win, page, error):
 
 def draw_tabs(win, w, tab, ask):
     x = 80
-    for key, name in (*TABS.items(), (ME, 'This machine')):
-        l = [g for g in w.games if g['class'] == key]; up = sum(g['status'] == 'update' for g in l); on = key == tab
+    for key, name in (*TABS.items(), (HAVE, 'Installed'), (ME, 'This machine')):
+        l = listed(w, key) if key != ME else []; up = sum(g['status'] == 'update' for g in l) if key != HAVE else 0; on = key == tab
         t = f"{name}  {len(l)}" if key != ME else name; more = f"{up} update{'s' if up > 1 else ''}" if up else ''; f = win.font(32, True)
         wide = f.size(t)[0] / win.k + (win.font(24, False).size(more)[0] / win.k + 20 if more else 0) + 64
         win.rect(x, 180, wide, 58, PANEL, 14); x0 = x + 32 + win.text(t, x + 32, 191, 32, TEXT if on else DIM, True)
@@ -131,6 +131,7 @@ def draw_list(win, w, games, sel, tab, ask):
             win.rect(700, y + 64, 430, 12, LINE, 6); win.rect(700, y + 64, max(12, 430 * p), 12, CYAN, 6); win.text(f'{p * 100:.0f}%', 1130, y + 14, 32, CYAN, True, right=True)
             continue
         t, c = STATUS[g['status']]
+        if g.get('repair'): t, c = 'Repair', AMBER
         if g.get('fresh'): t, c = 'Ready to play', GREEN
         if g in w.queue: t, c = 'Next in line', CYAN
         if m['id'] in w.failed: t, c = 'Not updated', RED
@@ -138,10 +139,11 @@ def draw_list(win, w, games, sel, tab, ask):
             if own(g) and g['status'] == 'ask': t = 'Not in the Updater yet'
             win.text(where(g), 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True); continue
         x = 116 + win.text(m['version'], 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
+        if tab == HAVE: x += 26 + win.text(TABS[g['class']], x + 26, y + 56, 24, DIM)
         if 'rating' in g: win.text(machine.NAMES[g['rating'][0]], x + 26, y + 56, 24, RATING[g['rating'][0]])
     if len(games) > 6: win.text(f'{sel + 1} of {len(games)}', 1160, 910, 24, DIM, right=True)
     if not games:
-        win.text(f'No games in {TABS[tab]}.' if not w.busy and not w.error else '', 116, 280, 36, DIM); return
+        win.text('' if w.busy or w.error else 'Nothing is installed here yet.' if tab == HAVE else f'Everything in {TABS[tab]} is installed and up to date.', 116, 280, 36, DIM); return
     g = games[sel]; m = g['man']; win.rect(1200, 180, 640, 754, PANEL, 14)
     y = win.wrap(m['title'], 1236, 206, 570, 44, TEXT, 2) + 4
     if g['status'] in ('ask', 'asked'):
@@ -151,7 +153,8 @@ def draw_list(win, w, games, sel, tab, ask):
             'You asked for this game. It shows up in this list as soon as it is ready.' + (' The request is sent as soon as the internet answers.' if g.get('waits') else '')
         win.wrap(t, 1236, y, 570, 28, TEXT); return
     win.text(f"{m['version']}, {time.strftime('%d %b %Y', time.localtime(m['published']))}", 1236, y, 28, CYAN); y += 56
-    if g.get('late'): y = win.wrap(f'It is in {TABS[tab]} here. Your other machines follow as soon as this one can tell them.', 1236, y, 570, 28, TEXT) + 16
+    if g.get('late'): y = win.wrap(f"It is in {TABS[g['class']]} here. Your other machines follow as soon as this one can tell them.", 1236, y, 570, 28, TEXT) + 16
+    if g.get('repair'): y = win.wrap(f"{len(g['need'])} of its files {'are' if len(g['need']) > 1 else 'is'} damaged or missing. Repair downloads only those.", 1236, y, 570, 28, TEXT) + 16
     if g.get('gone'): y = win.wrap('Uninstalled. Saves and settings are kept, in case you install it again.', 1236, y, 570, 28, TEXT) + 16
     if m['id'] in w.failed: y = win.wrap(w.failed[m['id']], 1236, y, 570, 28, RED) + 16
     if g['status'] == 'needs_full': y = win.wrap('Some of its big files are not on this box, and not on the shelf yet.', 1236, y, 570, 28, TEXT) + 16
@@ -209,7 +212,36 @@ def draw_ask(win, w, g, ask):
     win.button('B', 'No' if yes else 'Close', x, 620)
 
 
-ME = 'me'                                                      # the third tab: this machine, and the games that suit it
+def actions(w, g):
+    # what the menu of a game offers: (name, label, a line about it).  While something runs, a game can still be played
+    if not g: return []
+    m = g['man']; out = []; p = primary(g)
+    if PC and installed(g) and g is not w.now: out.append(('play', 'Play', ''))
+    if w.busy: return out
+    if p and p != 'Play': out.append(('main', p, f"Downloads {mb(g['bytes'])}" if g['need'] else ''))
+    if installed(g): out.append(('verify', 'Check files', 'Reads every file again and finds damaged or missing ones'))
+    if w.sync.can_undo(m['id']): out.append(('undo', 'Go back a build', 'The build that was here before this one'))
+    if movable(g): out.append(('move', f'Move to {TABS[other(g)]}', 'On all your machines' if PC else f"To the system {'Ports' if other(g) == 'ports' else 'Dev'} in Batocera, with its saves" if installed(g) else f"It installs to the system {'Ports' if other(g) == 'ports' else 'Dev'} then"))
+    if installed(g): out.append(('uninstall', 'Uninstall', 'Saves and settings are kept'))
+    return out
+
+def draw_menu(win, w, g, acts, at):
+    h = 130 + 88 * len(acts) + 84; y = 540 - h / 2; win.zone(0, 0, 1920, 1080, pygame.K_ESCAPE); win.zone(560, y, 800, h, None)
+    win.rect(560, y, 800, h, LINE, 18); win.rect(564, y + 4, 792, h - 8, BG, 16); win.text(g['man']['title'], 604, y + 34, 40, bold=True, width=712); y += 108
+    for i, (_, label, more) in enumerate(acts):
+        win.rect(592, y, 736, 78, LINE if i == at else PANEL, 12); win.zone(592, y, 736, 78, ('menu', i))
+        if i == at: win.rect(592, y, 10, 78, CYAN, 5)
+        win.text(label, 624, y + (8 if more else 20), 32, TEXT, True)
+        if more: win.text(more, 624, y + 47, 22, DIM, width=690)
+        y += 88
+    win.button('B', 'Close', win.button('A', 'Choose', 604, y + 18), y + 18)
+
+
+ME = 'me'                                                      # the last tab: this machine, and the games that suit it
+HAVE = 'have'                                                  # the tab before it: everything that is installed here
+def listed(w, tab):
+    # Release and Dev hold what there is to do: games that are not here, or not the newest build
+    return [g for g in w.games if installed(g)] if tab == HAVE else [g for g in w.games if g['class'] == tab and (g is w.now or g['status'] not in ('ok', 'box_newer', 'held'))]
 TABS = {'ports': 'Release', 'dev': 'Dev'}                      # the names of the two systems on Batocera are the keys everywhere
 def other(g): return 'dev' if g['class'] == 'ports' else 'ports'
 def stays(w, g): return w.sync.info('games').get(g['man']['id'], {}).get('stays', '')
@@ -224,6 +256,7 @@ def headline(w):
     if w.busy: return w.note + '.' * (1 + int(time.time() * 2) % 3) if w.note else ''
     if w.error: return w.error
     if w.failed: return 'Some games could not be downloaded.'
+    if w.said: return w.said
     up, new = (sum(g['status'] == s for g in w.games) for s in ('update', 'new')); t = []
     if up: t.append(f"{up} update{'s' if up > 1 else ''}")
     if new: t.append(f'{new} to install')
@@ -231,15 +264,16 @@ def headline(w):
 
 
 def primary(g):
-    if g and g['status'] in ('new', 'update', 'box_newer', 'held'): return 'Install' if g['status'] == 'new' else 'Update'
+    if g and g['status'] in ('new', 'update', 'box_newer', 'held'): return 'Install' if g['status'] == 'new' else 'Repair' if g.get('repair') else 'Update'
     if g and g['status'] in ('ask', 'asked'): return 'Request for this platform' if g['status'] == 'ask' else 'Take back the request'
     return 'Play' if PC and g and g['status'] == 'ok' else ''
 
 
 def run(w, again, only=None, renewed=False):
     # only: the game that closed itself to be updated; it is started again at the end
-    win = Win(); clock = pygame.time.Clock(); tab = 'ports'; at = {'ports': 0, 'dev': 0, ME: 0}; w.examine(win.desktop if PC else None); page = None; ask = ''; w.run(w.only, only) if only else w.run(w.look); ended = 0; shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
+    win = Win(); clock = pygame.time.Clock(); tab = 'ports'; at = {'ports': 0, 'dev': 0, HAVE: 0, ME: 0}; menu = None; w.examine(win.desktop if PC else None); page = None; ask = ''; w.run(w.only, only) if only else w.run(w.look); ended = 0; shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
     if shot and os.environ.get('UPDATER_TAB'): tab = os.environ['UPDATER_TAB']; at[tab] = int(os.environ.get('UPDATER_SEL', '0'))
+    if shot and os.environ.get('UPDATER_MENU'): menu = int(os.environ['UPDATER_MENU'])
     while True:
         if w.restart and not w.busy: pygame.quit(); return again
         if w.need_key and not page and not w.busy: page = KeyPage(w.sync, lambda: setattr(w, 'need_key', False)); log('waiting for a key'); (PC and not shot and webbrowser.open(page.url))
@@ -250,8 +284,18 @@ def run(w, again, only=None, renewed=False):
             ended = ended or time.time()
             if time.time() - ended > (6 if w.error or w.failed else 1):                # time to read what went wrong
                 pygame.quit(); return to_game(w.sync, mine) if mine else 0
+        def do(what):
+            nonlocal ask
+            if what == 'play':
+                try: play(w.sync, g['man'])
+                except OSError as err: w.failed[g['man']['id']] = f'It would not start: {err}'; log(err)
+            elif what == 'main':
+                if g['status'] in ('ask', 'asked'): w.note = 'Sending your request'; w.run(w.request, g)
+                else: w.run(w.pull, [g])
+            elif what == 'verify': w.note = 'Checking the files'; w.failed.pop(g['man']['id'], None); w.run(w.verify, g)
+            else: ask = what
         def here():
-            l = [x for x in w.games if x['class'] == tab] if tab != ME else suited(w); at[tab] = max(0, min(at[tab], len(l) - 1)); return l, l[at[tab]] if l else None
+            l = suited(w) if tab == ME else w.games if only else listed(w, tab); at[tab] = max(0, min(at[tab], len(l) - 1)); return l, l[at[tab]] if l else None
         if only and w.games: tab = w.games[0]['class']
         games, g = here()
         events = pygame.event.get()
@@ -259,11 +303,15 @@ def run(w, again, only=None, renewed=False):
         for k in [win.key(e) for e in events] + [k for k in win.pads.more() if not win.pads.twice(k, 'pad')]:
             if k is None: continue
             if isinstance(k, tuple):
-                if not ask:
+                if k[0] == 'menu':
+                    a = actions(w, g)[k[1]:]; menu = None
+                    if a: do(a[0][0])
+                elif not ask and menu is None:
                     if k[0] == 'tab': tab = k[1]
                     else: at[tab] = k[1]
                     games, g = here()
                 continue
+            if menu is not None and not actions(w, g): menu = None
             ok, back = k in (pygame.K_RETURN, pygame.K_KP_ENTER), k in (pygame.K_ESCAPE, pygame.K_BACKSPACE)
             if ask:
                 if ok and g and ask == 'undo': w.run(w.undo, g)
@@ -271,6 +319,11 @@ def run(w, again, only=None, renewed=False):
                     if not g['man'].get('partial'): w.note = 'Uninstalling'; w.run(w.uninstall, g)
                 elif ok and g and not stays(w, g): w.note = f"Moving to {TABS[other(g)]}"; w.run(w.reclass, g, other(g))
                 if ok or back: ask = ''
+            elif menu is not None:
+                a = actions(w, g)
+                if ok: do(a[min(menu, len(a) - 1)][0]); menu = None
+                elif back or k == pygame.K_p: menu = None
+                elif k in (pygame.K_UP, pygame.K_DOWN): menu = (menu + (1 if k == pygame.K_DOWN else -1)) % len(a)
             elif back:
                 # leaving in the middle of a swap would leave half a build: downloads stop at once, a swap is waited for
                 w.sync.stop = True
@@ -279,19 +332,18 @@ def run(w, again, only=None, renewed=False):
             elif page:
                 if ok and PC: webbrowser.open(page.url)
             elif k in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_TAB):
-                l = ['ports', 'dev', ME]; i = l.index(tab); tab = l[(i + 1) % 3] if k == pygame.K_TAB else l[max(0, i - 1)] if k == pygame.K_LEFT else l[min(2, i + 1)]; games, g = here()
+                l = ['ports', 'dev', HAVE, ME]; i = l.index(tab); tab = l[(i + 1) % 4] if k == pygame.K_TAB else l[max(0, i - 1)] if k == pygame.K_LEFT else l[min(3, i + 1)]; games, g = here()
             elif k in (pygame.K_UP, pygame.K_DOWN) and games: at[tab] = (at[tab] + (1 if k == pygame.K_DOWN else -1)) % len(games); games, g = here()
+            elif k in (pygame.K_p, pygame.K_m) and not page:
+                if actions(w, g): menu = 0
             elif tab == ME:                                          # only a look: A goes to the game in its own tab
-                if ok and g: tab = g['class']; at[tab] = [x['man']['id'] for x in w.games if x['class'] == tab].index(g['man']['id']); games, g = here()
+                if ok and g: tab = g['class'] if g in listed(w, g['class']) else HAVE; at[tab] = listed(w, tab).index(g); games, g = here()
                 elif k == pygame.K_x and not w.busy: w.run(w.look)
-            elif k == pygame.K_p or ok and primary(g) == 'Play':
-                if PC and g and g is not w.now and g['status'] in ('ok', 'update', 'box_newer', 'held'):
-                    try: play(w.sync, g['man'])
-                    except OSError as err: w.failed[g['man']['id']] = f'It would not start: {err}'; log(err)
+            elif ok and primary(g) == 'Play' and g is not w.now: do('play')
             elif w.busy: continue
             elif ok and w.error and not w.games: w.run(w.look)
-            elif ok and g and g['status'] in ('ask', 'asked'): w.note = "Sending your request"; w.run(w.request, g)
-            elif ok and primary(g): w.run(w.pull, [g])
+            elif ok and primary(g): do('main')
+            elif ok and actions(w, g): menu = 0                      # up to date: nothing to say yes to, so the menu
             elif k == pygame.K_x:
                 up = [x for x in w.games if x['status'] == 'update']; w.failed.clear()
                 w.run(w.pull, up) if len(up) > 1 else w.run(w.look)
@@ -308,15 +360,14 @@ def run(w, again, only=None, renewed=False):
             games, g = here(); x = 80; draw_machine(win, w, games, at[tab], ask) if tab == ME else draw_list(win, w, games, at[tab], tab, ask)
             if tab == ME:
                 if g: x = win.button('A', 'Go to this game', x, 990)
+                if actions(w, g): x = win.button('START', 'Menu', x, 990)
             elif not w.busy:
                 if w.error and not w.games: x = win.button('A', 'Try again', x, 990)
                 elif primary(g): x = win.button('A', primary(g), x, 990)
-                if PC and g and primary(g) == 'Update': x = win.button('START', 'Play', x, 990)
-                if g and w.sync.can_undo(g['man']['id']): x = win.button('Y', 'Go back a build', x, 990)
-                if movable(g): x = win.button('RB', f'Move to {TABS[other(g)]}', x, 990)
-                if installed(g): x = win.button('LB', 'Uninstall', x, 990)
+                if actions(w, g): x = win.button('START', 'Menu', x, 990)
                 x = win.button('X', f'Update all {len(up)}' if len(up) > 1 else 'Look again', x, 990)
             win.button('B', 'Stop and close' if w.now else 'Close', x, 990)
-            if ask and g and tab != ME: win.hot = []; draw_ask(win, w, g, ask)
+            if ask and g: win.hot = []; draw_ask(win, w, g, ask)
+            elif menu is not None and (a := actions(w, g)): win.hot = []; draw_menu(win, w, g, a, min(menu, len(a) - 1))
         pygame.display.flip(); clock.tick(30)
         if shot and time.time() - t0 > float(os.environ.get('UPDATER_SHOT_AT', '2')): pygame.image.save(win.s, shot); return 0

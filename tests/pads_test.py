@@ -14,7 +14,7 @@ calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'po
 sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {})
 class W:
     def examine(self, *a): pass
-    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = ''; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
+    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
     def run(self, f, *a): calls.append((f, (a[0][0] if f == 'pull' else a[0])['man']['id'] + (a[1] if f == 'move' else '') if a else ''))
 make = lambda: window.Win()
 def play(steps):
@@ -28,7 +28,7 @@ def play(steps):
     pygame.time.Clock = C; end = threading.Timer(15, os._exit, (3,)); end.daemon = True; end.start()
     try: r = window.run(W(), 'again')
     finally: pygame.time.Clock = real; end.cancel()
-    return [c for c in calls if c[0] in ('pull', 'move', 'uninstall')]
+    return [c for c in calls if c[0] in ('pull', 'move', 'uninstall', 'verify')]
 J = {}
 def grab(n):
     sdl.SDL_JoystickFromInstanceID.restype = ctypes.c_void_p; J[n] = ctypes.c_void_p(sdl.SDL_JoystickFromInstanceID(n))
@@ -54,7 +54,12 @@ ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick
 side = [(lambda: axis(a, 32000, 0), .8), (lambda: axis(a, 0, 0), .3)]
 ok(play(START + side + press(a, 0) + close(a, 1)) == [('pull', 'g')], 'stick to the right: the Dev tab, once')
 ok(play(START + press(b, 14) + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'd-pad right, right shoulder and A: move to Release')
-ok(play(START + press(b, 11) + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
+have = press(b, 14) + press(b, 14)                          # the Installed tab: only f is here
+ok(play(START + have + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
+ok(play(START + have + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
+ok(play(START + have + press(b, 6) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
+ok(play(START + have + press(b, 6) + press(b, 1) + press(b, 6) + press(b, 6) + close(b, 1)) == [] if kinds[1] else True, 'B or Start closes the menu')
+ok(play(START + press(b, 6) + press(b, 12) + press(b, 0) + press(b, 0) + close(b, 1)) == [('move', 'adev')] if kinds[1] else True, 'a game that is not installed: menu, Move')
 ok(play(START + press(b, 9) + press(b, 1)) == [] if kinds[1] else True, 'nothing to uninstall: B closes')
 ok(play(START + press(b, 10) + press(b, 1) + press(b, 0) + close(b, 1)) == [('pull', 'a')] if kinds[1] else True, 'B: do not move')
 ok(play(START + [(lambda: hat(c, 2), .1), (lambda: hat(c, 0), .3)] + press(c, 5) + press(c, 0) + close(c, 0)) == [('move', 'gports')], 'arcade stick: the same')
