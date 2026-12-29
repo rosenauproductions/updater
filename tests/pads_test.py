@@ -44,7 +44,7 @@ def opened():
 p = pads.Pads(main.log); kinds = [p.open[i][0] for i in ids]; print('known to SDL:', kinds); del p
 a, b, c = ids; close = lambda n, known: press(n, 1)
 key = lambda k: pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k))
-OPEN = [(opened, .1)]; NOT = [(lambda: key(pygame.K_RIGHT), .3)]; START = OPEN + NOT      # it opens with what is installed (f); the others are one step to the right
+START = [(opened, .1)]; OPEN = START + [(lambda: key(pygame.K_y), .3)]      # it opens with Release, a to f; f is installed, and Y shows only that
 ok(play(START + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'player 1: A installs, B closes')
 down = [(lambda: axis(a, 32000), .15), (lambda: axis(a, 0), .3)]
 ok(play(START + down + down + press(b, 0) + close(b, 1)) == [('pull', 'c')], 'left stick twice down, player 2 installs')
@@ -53,9 +53,9 @@ ok(play(START + [(lambda: axis(a, 32000), .75), (lambda: axis(a, 0), .3)] + pres
 h = [(lambda: hat(c, 4), .1), (lambda: hat(c, 0), .3)]
 ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick: hat and buttons')
 side = [(lambda: axis(a, 32000, 0), .8), (lambda: axis(a, 0, 0), .3)]
-ok(play(OPEN + side + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'stick to the right: what is not installed, one step only')
-ok(play(START + press(b, 3) + press(b, 3) + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'Y twice: only Dev games; right shoulder and A: move to Release')
-ok(play(OPEN + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'left shoulder: uninstall, after a question')
+ok(play(START + side + press(a, 0) + close(a, 1)) == [('pull', 'g')], 'stick to the right: Dev, one step only')
+ok(play(START + side + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'right shoulder and A: move to Release')
+ok(play(START + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Y: all, installed, not installed, and round again; left shoulder: uninstall, after a question')
 ok(play(OPEN + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
 # the list sorts itself while a question is open: the answer is for the game it was asked about
 window.play = lambda *a: None                             # Windows and Mac: A starts an installed game, not here
@@ -74,10 +74,10 @@ ok(play(START + [(lambda: (btn(a, 0, 1), key(pygame.K_RETURN)), .1), (lambda: bt
 # plugged in while the window is open
 new = []
 def late(): i = plug(1); new.append(sdl.SDL_JoystickGetDeviceInstanceID(i))
-ok(play(NOT + [(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
+ok(play([(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
 if sys.platform == 'linux':
     r, wr = os.pipe(); os.set_blocking(r, False); ev = lambda k, v: os.write(wr, pads.EV.pack(0, 0, 1, k, v)); more = pads.Pads.scan
     pads.Pads.scan = lambda s: (more(s), s.wii.setdefault('event9', r))
     w = lambda k: [(lambda: ev(k, 1), .1), (lambda: ev(k, 0), .25)]
-    ok(play(NOT + w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
+    ok(play(w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
 print('controllers: everything passed')

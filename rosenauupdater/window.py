@@ -156,13 +156,12 @@ def draw_list(win, w, games, sel, tab, ask):
         if m['id'] in w.failed: t, c = 'Not updated', RED
         if g['status'] in ('ask', 'asked'):
             if own(g) and g['status'] == 'ask': t = 'Not in the Installer yet'
-            x = 116 + win.text(TABS[g['class']], 116, y + 56, 24, CYAN if g['class'] == 'ports' else TEXT); win.text(where(g), x + 26, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True); continue
-        x = 116 + win.text(m['version'], 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
-        win.text(TABS[g['class']], x + 26, y + 56, 24, CYAN if g['class'] == 'ports' else TEXT)
+            win.text(where(g), 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True); continue
+        win.text(m['version'], 116, y + 56, 24, DIM); win.text(t, 1130, y + 30, 30, c, right=True)
     if len(games) > 6: win.text(f'{sel + 1} of {len(games)}', 1160, 910, 24, DIM, right=True)
     legend(win, games)
     if not games:
-        win.text('' if w.busy or w.error else ('Nothing is installed here yet.' if tab == HAVE else 'Every game is installed.') if not win.show else f'No {TABS[win.show]} games ' + ('are installed here.' if tab == HAVE else 'are missing here.'), 116, 280, 36, DIM); return
+        win.text('' if w.busy or w.error else {HAVE: f'No {VIEWS[tab]} games are installed here.', NOT: f'Every {VIEWS[tab]} game is installed.'}.get(win.show, f'There are no {VIEWS[tab]} games yet.'), 116, 280, 36, DIM); return
     g = games[sel]; m = g['man']; win.rect(1200, 180, 640, 754, PANEL, 14)
     y = win.wrap(m['title'], 1236, 206, 570, 44, TEXT, 2) + 4
     if g['status'] in ('ask', 'asked'):
@@ -187,7 +186,7 @@ def draw_list(win, w, games, sel, tab, ask):
 
 
 def how(why): return '' if why[0].startswith('Nobody') else 'measured' if any(t.startswith('Measured') for t in why) else 'estimate'
-def suited(w, show=''): return sorted((g for g in w.games if 'rating' in g and (not show or g['class'] == show)), key=lambda g: (machine.ORDER.index(g['rating'][0]), g['man']['title'].lower()))
+def suited(w, show=''): return sorted((g for g in w.games if 'rating' in g and shown(g, show)), key=lambda g: (machine.ORDER.index(g['rating'][0]), g['man']['title'].lower()))
 
 def draw_machine(win, w, games, sel, ask):
     # left: every game for this system, the ones that suit this machine first; right: what it is made of, and why the chosen game is where it is
@@ -260,13 +259,15 @@ def draw_menu(win, w, g, acts, at):
 
 
 ME = 'me'                                                      # the last tab: this machine, and the games that suit it
-HAVE, NOT = 'have', 'not'                                      # the two views before it: what is installed here, and what is not
-VIEWS = {HAVE: 'Installed', NOT: 'Not installed', ME: 'This computer'}
+HAVE, NOT = 'have', 'not'                                      # what Y shows: everything, what is installed here, what is not
+SHOW = {'': 'All', HAVE: 'Installed', NOT: 'Not installed'}
+TABS = {'ports': 'Release', 'dev': 'Dev'}                      # the names of the two systems on Batocera are the keys everywhere
+VIEWS = {**TABS, ME: 'This computer'}
 KIND = {'ports': 'Release: good to play', 'dev': 'Dev: still in the works'}
+def shown(g, show): return not show or bool(installed(g)) == (show == HAVE)
 def listed(w, tab, show=''):
-    # show: only the games of one category.  Updates come first, then Release before Dev; games that have no version for this system last
-    return sorted((g for g in w.games if bool(installed(g)) == (tab == HAVE) and (not show or g['class'] == show)), key=lambda g: (g['status'] != 'update', not movable(g), g['class'] != 'ports', g['man']['title'].lower()))
-TABS = {'ports': 'Release', 'dev': 'Dev'}                      # the category of a game; the names of the two systems on Batocera are the keys everywhere
+    # updates first, then what can be installed, then what is up to date; games without a version for this system last
+    return sorted((g for g in w.games if g['class'] == tab and shown(g, show)), key=lambda g: (g['status'] != 'update', not movable(g), bool(installed(g)), g['man']['title'].lower()))
 def other(g): return 'dev' if g['class'] == 'ports' else 'ports'
 def stays(w, g): return w.sync.info('games').get(g['man']['id'], {}).get('stays', '')
 def installed(g): return g and g['status'] in ('ok', 'update', 'held', 'box_newer')
@@ -295,7 +296,7 @@ def primary(g):
 
 def run(w, again, only=None, renewed=False):
     # only: the game that closed itself to be updated; it is started again at the end
-    win = Win(); clock = pygame.time.Clock(); tab = HAVE; at = {HAVE: 0, NOT: 0, ME: 0}; win.show = ''; first = True; menu = None; held = ''; w.examine(win.desktop if PC else None); page = None; ask = ''; w.run(w.only, only) if only else w.run(w.look); ended = 0; shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
+    win = Win(); clock = pygame.time.Clock(); tab = 'ports'; at = dict.fromkeys(VIEWS, 0); win.show = os.environ.get('UPDATER_SHOW', ''); first = True; menu = None; held = ''; w.examine(win.desktop if PC else None); page = None; ask = ''; w.run(w.only, only) if only else w.run(w.look); ended = 0; shot = os.environ.get('UPDATER_SHOT'); t0 = time.time()
     if shot and os.environ.get('UPDATER_TAB'): first = False; tab = os.environ['UPDATER_TAB']; at[tab] = int(os.environ.get('UPDATER_SEL', '0'))
     if shot and os.environ.get('UPDATER_MENU'): menu = int(os.environ['UPDATER_MENU'])
     while True:
@@ -320,7 +321,7 @@ def run(w, again, only=None, renewed=False):
             else: ask = what
         def here():
             l = suited(w, win.show) if tab == ME else w.games if only else listed(w, tab, win.show); at[tab] = max(0, min(at[tab], len(l) - 1)); return l, l[at[tab]] if l else None
-        if first and w.games: first = False; tab = HAVE if listed(w, HAVE) else NOT       # a new machine opens with what it can get
+        if first and w.games: first = False; tab = 'ports' if listed(w, 'ports') else 'dev'
         games, g = here()
         if held and (ask or menu is not None):                              # the list sorts itself: an open question stays with its game
             if (i := next((i for i, x in enumerate(games) if x['man']['id'] == held), None)) is None: ask, menu = '', None
@@ -362,11 +363,11 @@ def run(w, again, only=None, renewed=False):
             elif k in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_TAB):
                 l = list(VIEWS); i = l.index(tab); tab = l[(i + 1) % 3] if k == pygame.K_TAB else l[max(0, i - 1)] if k == pygame.K_LEFT else l[min(2, i + 1)]; games, g = here()
             elif k in (pygame.K_UP, pygame.K_DOWN) and games: at[tab] = (at[tab] + (1 if k == pygame.K_DOWN else -1)) % len(games); games, g = here()
-            elif k == pygame.K_y and not page: win.show = {'': 'ports', 'ports': 'dev', 'dev': ''}[win.show]; at = dict.fromkeys(at, 0); games, g = here()
+            elif k == pygame.K_y and not page: win.show = {'': HAVE, HAVE: NOT, NOT: ''}[win.show]; at = dict.fromkeys(at, 0); games, g = here()
             elif k in (pygame.K_p, pygame.K_m) and not page:
                 if actions(w, g): menu = 0
             elif tab == ME:                                          # only a look: A goes to the game in its own tab
-                if ok and g: tab = HAVE if installed(g) else NOT; at[tab] = listed(w, tab, win.show).index(g); games, g = here()
+                if ok and g: tab = g['class']; at[tab] = listed(w, tab, win.show).index(g); games, g = here()
                 elif k == pygame.K_x and not w.busy: w.run(w.look)
             elif ok and primary(g) == 'Play' and g is not w.now: do('play')
             elif w.busy: continue
@@ -394,7 +395,7 @@ def run(w, again, only=None, renewed=False):
                 elif primary(g): x = win.button('A', primary(g), x, 990)
                 if actions(w, g): x = win.button('START', 'Menu', x, 990)
                 x = win.button('X', f'Update all {len(up)}' if len(up) > 1 else 'Look again', x, 990)
-            if w.games and not only: x = win.button('Y', f"Category: {TABS.get(win.show, 'All')}", x, 990)
+            if w.games and not only: x = win.button('Y', f'Show: {SHOW[win.show]}', x, 990)
             win.button('B', 'Stop and close' if w.now else 'Close', x, 990)
             if ask and g: win.hot = []; draw_ask(win, w, g, ask)
             elif menu is not None and (a := actions(w, g)): win.hot = []; draw_menu(win, w, g, a, min(menu, len(a) - 1))
