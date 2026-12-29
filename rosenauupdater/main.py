@@ -70,6 +70,7 @@ class Worker:
             self.note = f"The Installer updates itself to {me['man']['version']}"
             try: self.sync.install(me); self.restart = True; return
             except OSError as e: log('cannot update itself here:', e); games = self.sync.look()        # a Mac app that was never moved out of Downloads runs from a read-only place
+        if me and me['status'] == 'ok' and not PC: self.sync.menu([me['man']])        # its own name and picture in the Batocera menu, when they changed
         self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
         for g in games: self.sort_in(g)
         order = {'update': 0, 'new': 1}
