@@ -10,6 +10,7 @@ from pads import Pads
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AMBER = (246, 190, 90)
+GOLD = (255, 214, 106)
 BG, PANEL, LINE, TEXT, DIM, CYAN, GREEN, RED = (8, 9, 14), (21, 25, 36), (44, 52, 72), (236, 240, 248), (146, 156, 182), (104, 206, 222), (92, 214, 138), (255, 112, 96)
 STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Install', GREEN), 'box_newer': ('Box has a newer build', DIM),
           'held': ('Kept on the older build', DIM), 'needs_full': ('Needs a full copy first', DIM),
@@ -110,7 +111,15 @@ class Win:
             self.rect(x, y, wide, tall, LINE); t = 'Fetching the picture...' if w.sync.page(g['man']['id']).get('shot') and not path else 'No picture yet'; f = self.font(28, False)
             self.text(t, x + wide / 2 - f.size(t)[0] / self.k / 2, y + tall / 2 - 18, 28, DIM)
         self.badges(w, g, x, y, wide)
+        if approved(w, g): h = round(wide * .19); self.seal(x + wide - h - wide * .018, y + tall - h - round(18 + wide * .031) * 1.55, h)
         return tall
+    def seal(self, x, y, h, plain=False):
+        # the seal of approval, h high: the whole one for a picture, the plain one for a row of the list
+        n = max(1, round(h * self.k)); k = ('seal', n, plain)
+        if k not in self.signs:
+            try: i = pygame.image.load(HERE + '/seal.png').convert_alpha(); e = i.get_height(); self.signs[k] = pygame.transform.smoothscale(i.subsurface((e * plain, 0, e, e)), (n, n))
+            except (pygame.error, OSError, ValueError) as err: self.signs[k] = pygame.Surface((n, n), pygame.SRCALPHA); log('seal', err)
+        self.s.blit(self.signs[k], (round(self.ox + x * self.k), round(self.oy + y * self.k))); return h
     def icon(self, name, x, y, h, c=TEXT):
         # one of the small signs, h high; gives how wide it is
         n = max(1, round(h * self.k)); k = (name, n, c)
@@ -214,6 +223,7 @@ def draw_running(win, w, g):
     t = 'This window waits here until you close the game.'; win.text(t, 960 - win.font(30, False).size(t)[0] / win.k / 2, 838, 30, DIM); win.button('B', 'Back to the list', 80, 990)
 
 
+def approved(w, g): return w.sync.page(g['man']['id']).get('seal') is True
 def bad(g): return 'rating' in g and g['rating'][0] == machine.BAD
 def legend(win, games):
     if any(map(bad, games)): win.text('Not recommended for this computer', 90 + win.warn(80, 908, 28), 908, 26, AMBER)
@@ -230,6 +240,7 @@ def draw_list(win, w, games, sel, tab, ask):
         if on: win.rect(80, y, 10, 96, CYAN, 5)
         if not ask: win.zone(80, y, 1080, 96, ('row', i))
         x = 116 + win.text(m['title'], 116, y + 12, 36, bold=True, width=640)
+        if approved(w, g): x += 14 + win.seal(x + 14, y + 9, 46, True)
         if bad(g): win.warn(x + 18, y + 13, 36)
         if g is w.now:
             p = min(1, w.done / w.total) if w.total else 1
@@ -293,6 +304,7 @@ def draw_page(win, w, g, tab, down, ask):
     if tab == 'about':
         win.picture(w, g, 80, 256, 1120); win.rect(1200, 256, 640, 630, PANEL)
         y = win.wrap(m['title'], 1236, 276, 570, 44, TEXT, 2) + 4; n = str(e.get('players', '')); t = ' to '.join(n.split('-')) + (' player' if n == '1' else ' players') if n else ''
+        if approved(w, g): win.text('Rosenau seal of approval', 1236 + win.seal(1236, y - 3, 40, True) + 10, y, 28, GOLD, True); y += 44
         if t: win.text(t, 1236, y, 28, TEXT, True); y += 44
         t = played_with(w.sync.controls(m['id']))
         if t: y = win.wrap(t, 1236, y, 570, 26, TEXT, 2) + 8
@@ -334,6 +346,7 @@ def draw_machine(win, w, games, sel, ask):
         if i == sel: win.rect(80, y, 10, 96, CYAN, 5)
         if not ask: win.zone(80, y, 1080, 96, ('row', i))
         x = 116 + win.text(g['man']['title'], 116, y + 12, 36, bold=True, width=640); win.text(machine.NAMES[v], 1130, y + 30, 30, RATING[v], right=True)
+        if approved(w, g): x += 14 + win.seal(x + 14, y + 9, 46, True)
         if bad(g): win.warn(x + 18, y + 13, 36)
         win.text(TABS[g['class']] + ('' if g['status'] == 'new' else ', installed'), 116, y + 56, 24, DIM)
     if len(games) > 6: win.text(f'{sel + 1} of {len(games)}', 1160, 910, 24, DIM, right=True)

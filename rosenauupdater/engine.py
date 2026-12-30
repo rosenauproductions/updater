@@ -487,6 +487,7 @@ class Sync:
             for _, _, tmp in ready: rm(tmp)
             raise
         tell(total, total, 'INSTALLING')
+        first = self.defaults(man) if g['status'] == 'new' else {}
         # everything is here and checked: swap.  Data first, programs and the launcher last
         ready.sort(key=lambda r: (r[0]['path'] == man['launcher'], bool(r[0].get('exec'))))
         fix = g.get('repair'); undo = self.can_undo(gid)         # a repair keeps the build before, and no copy of the damaged files
@@ -507,9 +508,27 @@ class Sync:
             p = self.path(man, rel)
             if os.path.isfile(p):
                 n = str(len(old['files'])); old['files'].append({'path': rel, 'saved': n}); write_json(prev + '/prev.json', old); move(p, f'{prev}/{n}')
+        for p, text in first.items():
+            try:
+                self.folder(os.path.dirname(p))
+                with open(p + '.gsnew', 'w', encoding='utf-8', newline='') as f: f.write(text)
+                os.replace(p + '.gsnew', p)
+            except OSError as e: self.log(f'{gid}: settings {p}: {e}')      # the game then starts with its own
         shutil.rmtree(d, ignore_errors=True)
         self.record(man, can_undo=undo if fix else g['status'] != 'new'); self.save()
         self.log(f"{gid}: {g['old'] or '?'} -> {man['version']}, {len(ready)} files")
+
+    def defaults(self, man):
+        # the settings a game starts with on a machine that never had it: branch info/defaults, written by requests/defaults.py.  "roms:" = beside the game, "home:" = in the player's
+        # .config or .local/share.  Only files that are not there now, so nobody's own settings are ever touched
+        out = {}
+        for k, text in self.info('defaults').get(PLATFORM, {}).get(man['id'], {}).items():
+            where, rel = k.split(':', 1)
+            if where == 'roms': p = self.path(man, rel)
+            elif where == 'home' and not PC and rel.startswith(('.config/', '.local/share/')) and not any(x in ('', '.', '..') for x in rel.split('/')): p = os.path.join(os.path.expanduser('~'), rel)
+            else: self.log(f"{man['id']}: settings for {k} skipped"); continue
+            if not os.path.lexists(p): out[p] = text
+        return out
 
     def folder(self, d):
         # a link into another game's folder that is gone: this game gets a folder of its own there

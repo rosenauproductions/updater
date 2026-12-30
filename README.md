@@ -25,6 +25,7 @@ On Batocera, then start **Rosenau Games Installer and Updater** from **Ports**. 
 ## Use
 
 It lists every game with a screenshot and one line about it, and Install or Update beside each one. Saves and settings stay.
+A game that was never on the machine starts with the settings Rosenau Productions uses on its own arcade. Settings that are already there are never touched.
 
 - **A** is yes: it installs, updates or repairs the chosen game, and answers questions
 - **Start** (the + button on a Wii U, the Menu button or `P` on a computer) opens a menu for the chosen game:
