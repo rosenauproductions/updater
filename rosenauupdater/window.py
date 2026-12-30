@@ -16,6 +16,8 @@ STATUS = {'ok': ('Up to date', DIM), 'update': ('Update', CYAN), 'new': ('Instal
           'ask': (f'Not for {NAMES[PLATFORM]} yet', DIM), 'asked': ('Requested', CYAN)}
 
 
+ICONS = ('pad', 'wiimote', 'lightgun', 'keyboard', 'mouse', 'phone', 'wiiupad', 'players', 'batocera', 'windows', 'mac', 'wiiu')      # icons.png, drawn by ../make_icons.py
+CONTROLS = {'pad': 'gamepad', 'wiimote': 'Wii remote', 'lightgun': 'light gun', 'keyboard': 'keyboard', 'mouse': 'mouse', 'phone': 'phone', 'wiiupad': 'Wii U GamePad'}
 RATING = {machine.GOOD: GREEN, machine.SLOW: TEXT, machine.BAD: AMBER, machine.UNKNOWN: DIM}
 if PC: STATUS['ok'] = ('Play', TEXT)
 
@@ -107,7 +109,29 @@ class Win:
         else:
             self.rect(x, y, wide, tall, LINE); t = 'Fetching the picture...' if w.sync.page(g['man']['id']).get('shot') and not path else 'No picture yet'; f = self.font(28, False)
             self.text(t, x + wide / 2 - f.size(t)[0] / self.k / 2, y + tall / 2 - 18, 28, DIM)
+        self.badges(w, g, x, y, wide)
         return tall
+    def icon(self, name, x, y, h, c=TEXT):
+        # one of the small signs, h high; gives how wide it is
+        n = max(1, round(h * self.k)); k = (name, n, c)
+        if k not in self.signs:
+            if 'icons' not in self.signs: self.signs['icons'] = pygame.image.load(HERE + '/icons.png').convert_alpha()
+            i = self.signs['icons']; e = i.get_height(); i = i.subsurface((ICONS.index(name) * e, 0, e, e)); b = i.get_bounding_rect(); b = pygame.Rect(b.x, 0, b.w, e)
+            i = pygame.transform.smoothscale(i.subsurface(b), (max(1, round(b.w * n / e)), n)); i.fill((*c, 255), special_flags=pygame.BLEND_RGBA_MULT); self.signs[k] = i
+        i = self.signs[k]; self.s.blit(i, (round(self.ox + x * self.k), round(self.oy + y * self.k))); return i.get_width() / self.k
+    def badges(self, w, g, x, y, wide):
+        # over the foot of the picture: what it is played with and how many can play on the left, the systems it is out for on the right
+        gid = g['man']['id']; plays = [(n, CYAN if best else TEXT) for n, best in w.sync.controls(gid) if n in ICONS]; on = w.sync.systems(gid); n = str(w.sync.page(gid).get('players', ''))
+        if not (plays or on or n): return
+        h = round(18 + wide * .031); foot = y + wide * 9 // 16; deep = round(h * 2.3); k = ('shade', round(wide * self.k), round(deep * self.k))
+        if k not in self.signs:
+            s = pygame.Surface(k[1:], pygame.SRCALPHA)
+            for j in range(k[2]): s.fill((*BG, round(235 * min(1, 1.5 * j / k[2]))), (0, j, k[1], 1))
+            self.signs[k] = s
+        self.s.blit(self.signs[k], (round(self.ox + x * self.k), round(self.oy + foot * self.k) - k[2])); y = foot - h * 1.3; a = x + h * .45; b = x + wide - h * .45
+        for name, c in plays: a += self.icon(name, a, y, h, c) + h * .34
+        if n: a += h * .3 * bool(plays); a += self.icon('players', a, y, h) + h * .22; self.text(n, a, y + h * .5 - round(h * .78) * .575, round(h * .78), TEXT, True)
+        for name in reversed(on): b -= self.icon(name, -9999, y, h); self.icon(name, b, y, h); b -= h * .34
     def button(self, name, label, x, y):
         key = {'A': pygame.K_RETURN, 'B': pygame.K_ESCAPE, 'X': pygame.K_x, 'Y': pygame.K_y, 'START': pygame.K_p, 'RB': pygame.K_i}[name]
         if PC and not self.pads.any():                               # mouse and keyboard: a plain button
@@ -252,6 +276,10 @@ def day(t): return time.strftime('%d %b %Y', time.localtime(t)).lstrip('0')
 
 
 PAGE = {'about': 'About', 'log': 'Details'}                    # the two tabs on the page of a game
+def played_with(l):
+    # the signs on the picture in words
+    l = [CONTROLS[n] + (' (best)' if best and not all(v for _, v in l) else '') for n, best in l if n in CONTROLS]
+    return 'Play with ' + ', '.join(l[:-1]) + (' or ' if l[1:] else '') + l[-1] if l else ''
 def draw_page(win, w, g, tab, down, ask):
     # one game on the whole screen.  About: picture, description, players.  Details: what every build brought, newest first; down = lines scrolled.  Gives how far down it can go
     m = g['man']; e = w.sync.page(m['id']); x = 80
@@ -264,10 +292,12 @@ def draw_page(win, w, g, tab, down, ask):
         win.picture(w, g, 80, 256, 1120); win.rect(1200, 256, 640, 630, PANEL)
         y = win.wrap(m['title'], 1236, 276, 570, 44, TEXT, 2) + 4; n = str(e.get('players', '')); t = ' to '.join(n.split('-')) + (' player' if n == '1' else ' players') if n else ''
         if t: win.text(t, 1236, y, 28, TEXT, True); y += 44
+        t = played_with(w.sync.controls(m['id']))
+        if t: y = win.wrap(t, 1236, y, 570, 26, TEXT, 2) + 8
         if g['status'] not in ('ask', 'asked'): win.text(KIND[g['class']], 1236, y, 26, DIM); y += 42
         for t, c in news(w, g): y = win.wrap(t, 1236, y, 570, 26, c, 4) + 8
-        y = win.wrap(e.get('about') or 'Nobody has written about this game yet.', 1236, y + 8, 570, 27, TEXT if e.get('about') else DIM, max(1, int((770 - y) / 36.5))) + 14
-        if 'rating' in g and g['status'] not in ('ask', 'asked') and y < 840: verdict(win, g['rating'][0], 1236, y, 27); room = int((880 - y - 38) / 32); why = g['rating'][1][0]; len(win.lines(why, 570, 24)) <= room and win.wrap(why, 1236, y + 38, 570, 24, DIM, room)
+        y = win.wrap(e.get('about') or 'Nobody has written about this game yet.', 1236, y + 8, 570, 27, TEXT if e.get('about') else DIM, max(1, int((806 - y) / 36.5))) + 14
+        if 'rating' in g and g['status'] not in ('ask', 'asked') and y < 845: verdict(win, g['rating'][0], 1236, y, 27); room = int((880 - y - 38) / 32); why = g['rating'][1][0]; len(win.lines(why, 570, 24)) <= room and win.wrap(why, 1236, y + 38, 570, 24, DIM, room)
         return 0
     win.rect(80, 256, 1100, 630, PANEL, 14); size = 29; high = 39; rows = []
     builds = w.sync.history(m); here = g['old'] if installed(g) and g['status'] != 'box_newer' else ''

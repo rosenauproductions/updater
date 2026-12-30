@@ -259,6 +259,13 @@ class Sync:
     # ---- the page of a game: branch info/pages holds pages.json (what every system shows the same) and the pictures, publish.py keeps both up to date
     def page(self, gid): return (self.state.get('info_pages') or ['', {}])[1].get(gid, {})      # what is known here: info('pages') asks
 
+    def controls(self, gid):
+        # what a game is played with on this system, the usual one first: [(name, is it made for that)].  A game that is not out here: on the first system it runs on
+        c = self.page(gid).get('controls', {}); l = c.get(PLATFORM) or next((c[p] for p in NAMES if c.get(p)), [])
+        return [(v.rstrip('*'), v.endswith('*')) for v in l]
+
+    def systems(self, gid): h = self.page(gid).get('history', {}); return [p for p in NAMES if h.get(p)]      # the systems it can be had for
+
     def history(self, man, made=()):
         # every build of this game for this system, newest first: [{version, published, notes}].  A game without one here: the builds of the first system it runs on
         h = self.page(man['id']).get('history', {}); mine = [dict(e) for e in h.get(PLATFORM, [])]
