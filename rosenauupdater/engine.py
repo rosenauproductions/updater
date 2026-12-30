@@ -197,11 +197,15 @@ class Sync:
         if g['status'] == 'ok' and rec.get('commit') != man['commit']: self.record(man)
         return g
 
+    def gone(self, man):
+        # taken out of the Installer ("gone" in the list info/games): only shown where it is installed, so that it can be uninstalled
+        return bool(self.info('games').get(man['id'], {}).get('gone')) and not os.path.exists(self.path(man, man['launcher']))
+
     def known_games(self):
         # the games as they were at the last look, without a question to the shelf and without reading big files again
         out = []
         for m in sorted(self.state['manifests'].values(), key=lambda m: m['title'].lower()):
-            if m['id'] == SELF or m.get('format') != 1: continue
+            if m['id'] == SELF or m.get('format') != 1 or self.gone(m): continue
             if all(self.known(m, f) for f in m['files']): g = self.check(m)
             else: g = {'man': m, 'need': [], 'old': '', 'bytes': 0, 'status': 'ok' if os.path.exists(self.path(m, m['launcher'])) else 'new'}
             g['class'] = self.kind(g); out.append(g)
@@ -231,7 +235,7 @@ class Sync:
         if not PC:                                             # moved to the other tab on another machine: the files follow here
             for m in mans:
                 if self.chosen(m['id']): self.follow(m)
-        games = []
+        games = []; mans = [m for m in mans if not self.gone(m)]
         for m in mans:
             self.reading = [m['title'], 0, sum(f['size'] for f in m['files'] if not self.known(m, f)), time.time()]
             try: games.append(self.check(m))
@@ -403,6 +407,7 @@ class Sync:
             if gid not in here: out.setdefault(gid, {}); self.state['titles'][gid] = e['title']
         games = []
         for gid, on in out.items():
+            if extra.get(gid, {}).get('gone'): continue
             if gid not in self.state['titles']: self.state['titles'][gid] = self.get(f'/repos/{REPO}/contents/manifest.json?ref={next(iter(on.values()))}', raw=True)['title']
             made = set(on) | set(extra.get(gid, {}).get('made', []))
             games.append({'man': {'id': gid, 'title': self.state['titles'][gid], 'version': '', 'system': '', 'published': 0}, 'need': [], 'bytes': 0, 'old': '',
