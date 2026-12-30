@@ -11,7 +11,7 @@ libs = [p for pat in ('/../pygame.libs/libSDL2-2*', '/SDL2.dll', '/.dylibs/libSD
 sdl = ctypes.CDLL(libs[0])
 def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'virtual joystick, kind {kind}'); return i
 calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1, 'files': [{'size': 1}]}, 'status': 'ok' if c == 'f' else 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
-sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {}, history=lambda m, made=(): [], played=lambda i: {'last': 1} if i == 'f' else {}, picture=lambda i, load=False: None)
+sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {'players': '1-4'}, controls=lambda i: [('pad', True), ('keyboard', False), ('newer', False)], systems=lambda i: ['batocera', 'windows', 'mac', 'wiiu'], history=lambda m, made=(): [], played=lambda i: {'last': 1} if i == 'f' else {}, picture=lambda i, load=False: None)
 class W:
     def examine(self, *a): pass
     games = games; queue = []; failed = {}; running = {}; back = 0; loose = False; start = lambda self, g: calls.append(('play', g['man']['id'])); now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
