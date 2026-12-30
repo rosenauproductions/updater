@@ -115,8 +115,10 @@ class Win:
         # one of the small signs, h high; gives how wide it is
         n = max(1, round(h * self.k)); k = (name, n, c)
         if k not in self.signs:
-            if 'icons' not in self.signs: self.signs['icons'] = pygame.image.load(HERE + '/icons.png').convert_alpha()
-            i = self.signs['icons']; e = i.get_height(); i = i.subsurface((ICONS.index(name) * e, 0, e, e)); b = i.get_bounding_rect(); b = pygame.Rect(b.x, 0, b.w, e)
+            if 'icons' not in self.signs:
+                try: self.signs['icons'] = pygame.image.load(HERE + '/icons.png').convert_alpha()
+                except (pygame.error, OSError) as e: self.signs['icons'] = pygame.Surface((96 * len(ICONS), 96), pygame.SRCALPHA); log('signs', e)      # no reason not to start
+            i = self.signs['icons']; e = i.get_height(); i = i.subsurface((ICONS.index(name) * e, 0, e, e)); b = i.get_bounding_rect(); b = pygame.Rect(b.x, 0, max(1, b.w), e)
             i = pygame.transform.smoothscale(i.subsurface(b), (max(1, round(b.w * n / e)), n)); i.fill((*c, 255), special_flags=pygame.BLEND_RGBA_MULT); self.signs[k] = i
         i = self.signs[k]; self.s.blit(i, (round(self.ox + x * self.k), round(self.oy + y * self.k))); return i.get_width() / self.k
     def badges(self, w, g, x, y, wide):
