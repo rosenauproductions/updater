@@ -2,7 +2,7 @@
 #
 # The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import concurrent.futures, gzip, hashlib, io, json, os, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
+import concurrent.futures, gzip, hashlib, io, json, os, re, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
 import xml.etree.ElementTree as ET
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
@@ -227,12 +227,38 @@ class Sync:
     def chosen(self, gid): return self.state['choice'].get(gid) or self.state['cloud'].get(gid)      # choice: made here and not sent yet
 
     def info(self, name):
-        # files of the branch info/games, asked for again only when it changes
+        # the file of a branch info/..., asked for again only when it changes
         commit = next((r['object']['sha'] for r in self.refs if r['ref'] == 'refs/heads/info/' + name), None); c = self.state.get('info_' + name) or ['', {}]
         if commit and c[0] != commit:
-            try: c = self.state['info_' + name] = [commit, self.get(f'/repos/{REPO}/contents/{name}.json?ref={commit}', raw=True)]
+            try: c = self.state['info_' + name] = [commit, self.get(f'/repos/{REPO}/contents/{name}.json?ref={commit}', raw=True)]; self.save()
             except SyncError as e: self.log(f'{name}: {e}')    # the copy from last time will do
         return c[1]
+
+    # ---- the page of a game: branch info/pages holds pages.json (what every system shows the same) and the pictures, publish.py keeps both up to date
+    def page(self, gid): return (self.state.get('info_pages') or ['', {}])[1].get(gid, {})      # what is known here: info('pages') asks
+
+    def history(self, man, made=()):
+        # every build of this game for this system, newest first: [{version, published, notes}].  A game without one here: the builds of the first system it runs on
+        h = self.page(man['id']).get('history', {}); mine = [dict(e) for e in h.get(PLATFORM, [])]
+        if man.get('version'): mine = [{k: man.get(k, '') for k in ('version', 'published', 'notes')}] + [e for e in mine if e['version'] != man['version']]
+        else: mine = next(([dict(e) for e in h[p]] for p in NAMES if h.get(p)), [])
+        return sorted(mine, key=lambda e: -e['published'])
+
+    def picture(self, gid, load=False):
+        # the picture of a game as a file here, or None.  load: fetch it when it is not here yet
+        shot = self.page(gid).get('shot'); p = shot and f'{HOME}/pictures/{shot}.jpg'
+        if not shot or not re.fullmatch('[0-9a-f]{40}', shot): return None
+        if os.path.exists(p): return p
+        if not load: return None
+        with self.open(f'/repos/{REPO}/git/blobs/{shot}', raw=True) as r: b = r.read(4 << 20)
+        if hashlib.sha1(b'blob %d\0' % len(b) + b).hexdigest() != shot: raise SyncError(f'{gid}: the picture arrived damaged')
+        os.makedirs(HOME + '/pictures', exist_ok=True)
+        with open(p + '.tmp', 'wb') as f: f.write(b)
+        os.replace(p + '.tmp', p); return p
+
+    def tidy_pictures(self):
+        use = {str(e.get('shot')) + '.jpg' for e in (self.state.get('info_pages') or ['', {}])[1].values()}
+        for n in os.listdir(HOME + '/pictures') if use and os.path.isdir(HOME + '/pictures') else (): n in use or rm(f'{HOME}/pictures/{n}')
 
     def classes(self):
         try: self.state['cloud'] = {r['game']: r['class'] for r in self.rpc('class_list', {}, 8) if r['class'] in ('ports', 'dev')}
