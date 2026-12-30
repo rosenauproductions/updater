@@ -11,7 +11,7 @@ libs = [p for pat in ('/../pygame.libs/libSDL2-2*', '/SDL2.dll', '/.dylibs/libSD
 sdl = ctypes.CDLL(libs[0])
 def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'virtual joystick, kind {kind}'); return i
 calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1, 'files': [{'size': 1}]}, 'status': 'ok' if c == 'f' else 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
-sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {})
+sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {}, history=lambda m, made=(): [], picture=lambda i, load=False: None)
 class W:
     def examine(self, *a): pass
     games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
@@ -54,7 +54,7 @@ h = [(lambda: hat(c, 4), .1), (lambda: hat(c, 0), .3)]
 ok(play(START + h + press(c, 0) + close(c, 0)) == [('pull', 'b')], 'arcade stick: hat and buttons')
 side = [(lambda: axis(a, 32000, 0), .8), (lambda: axis(a, 0, 0), .3)]
 ok(play(START + side + press(a, 0) + close(a, 1)) == [('pull', 'g')], 'stick to the right: Dev, one step only')
-ok(play(START + side + press(b, 10) + press(b, 0) + close(b, 1)) == [('move', 'gports')] if kinds[1] else True, 'right shoulder and A: move to Release')
+ok(play(START + side + press(b, 10) + press(b, 10) + press(b, 12) + press(b, 1) + press(b, 12) + press(b, 10) + press(b, 0) + press(b, 1) + close(b, 1)) == [('pull', 'h')] if kinds[1] else True, 'right shoulder: the page of a game and its second tab, B goes back, A installs from there')
 ok(play(START + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Y: all, installed, not installed, and round again; left shoulder: uninstall, after a question')
 ok(play(OPEN + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
 # the list sorts itself while a question is open: the answer is for the game it was asked about
@@ -62,12 +62,12 @@ window.play = lambda *a: None                             # Windows and Mac: A s
 def status(c, v): games['abcdefgh'.index(c)]['status'] = v
 ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: status('a', 'update'), .3), (lambda: key(pygame.K_RETURN), .3), (lambda: key(pygame.K_ESCAPE), .3)]) == [('uninstall', 'f')], 'another game moves above it: still the same one'); status('a', 'new')
 ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: (status('a', 'ok'), status('f', 'new')), .3), (lambda: key(pygame.K_RETURN), .3)] + [(lambda: key(pygame.K_ESCAPE), .3)] * 2) == [], 'it leaves the list: the question closes'); status('a', 'new'); status('f', 'ok')
-ok(play(OPEN + press(b, 6) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
+ok(play(OPEN + press(b, 6) + press(b, 12) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
 ok(play(OPEN + press(b, 6) + press(b, 1) + press(b, 6) + press(b, 6) + close(b, 1)) == [] if kinds[1] else True, 'B or Start closes the menu')
-ok(play(START + press(b, 6) + press(b, 12) + press(b, 0) + press(b, 0) + close(b, 1)) == [('move', 'adev')] if kinds[1] else True, 'a game that is not installed: menu, Move')
+ok(play(START + press(b, 6) + press(b, 12) + press(b, 12) + press(b, 0) + press(b, 0) + close(b, 1)) == [('move', 'adev')] if kinds[1] else True, 'a game that is not installed: menu, Move')
 ok(play(START + press(b, 9) + press(b, 1)) == [] if kinds[1] else True, 'nothing to uninstall: B closes')
-ok(play(START + press(b, 10) + press(b, 1) + press(b, 0) + close(b, 1)) == [('pull', 'a')] if kinds[1] else True, 'B: do not move')
-ok(play(START + press(c, 5) + press(c, 0) + close(c, 0)) == [('move', 'adev')], 'arcade stick: the same')
+ok(play(START + press(b, 10) + press(b, 1) + press(b, 0) + close(b, 1)) == [('pull', 'a')] if kinds[1] else True, 'B: back to the list, and A still installs')
+ok(play(START + press(c, 5) + press(c, 0) + press(c, 1) + close(c, 0)) == [('pull', 'a')], 'arcade stick: its right shoulder too')
 ok(play(START + [(lambda: btn(a, 4, 1), .1)] + press(a, 6) + [(lambda: btn(a, 4, 0), .1)]) == [], 'Select + Start closes')
 # the same press as key and as pad: once
 ok(play(START + [(lambda: (btn(a, 0, 1), key(pygame.K_RETURN)), .1), (lambda: btn(a, 0, 0), .3)] + [(lambda: key(pygame.K_DOWN), .01), (lambda: key(pygame.K_DOWN), .3), (lambda: key(pygame.K_ESCAPE), 1)]) == [('pull', 'a')], 'a press that comes twice counts once')

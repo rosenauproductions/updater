@@ -25,7 +25,7 @@ class Worker:
         self.sync = Sync(log); self.games = []; self.note = ''; self.error = ''; self.need_key = False
         self.now = None; self.queue = []; self.done = 0; self.total = 0; self.what = ''; self.rate = 0.0
         self.busy = False; self.changed = []; self.restart = False; self.failed = {}
-        self.machine = None; self.said = ''                      # said: how the last job ended, for the headline
+        self.want = ''; self.machine = None; self.said = ''                      # said: how the last job ended, for the headline
 
     def run(self, job, *a):
         if self.busy: return
@@ -39,7 +39,22 @@ class Worker:
             self.now = None; self.queue = []; self.busy = False
         threading.Thread(target=go, daemon=True).start()
 
-    def examine(self, screen=None): threading.Thread(target=self.rater, args=(screen,), daemon=True).start()
+    def examine(self, screen=None): threading.Thread(target=self.rater, args=(screen,), daemon=True).start(); threading.Thread(target=self.painter, daemon=True).start()
+
+    def painter(self):
+        # beside everything else: fetches the pictures of the games, the one on the screen (want) first.  They stay on this machine
+        tried = {}; tidy = False
+        while True:
+            time.sleep(.1); games = list(self.games); ids = [self.want] * bool(self.want) + [g['man']['id'] for g in games]
+            for i in ids:
+                shot = self.sync.page(i).get('shot')
+                if not shot or tried.get(shot, 0) > time.time() or self.sync.picture(i): continue
+                try: self.sync.picture(i, True)
+                except (SyncError, OSError) as e: tried[shot] = time.time() + 60; log('picture', i, e)
+                break
+            else:
+                if games and not tidy: tidy = True; self.sync.tidy_pictures()
+                time.sleep(.3)
 
     def rater(self, screen):
         # beside everything else: what this machine is made of, then for each game whether it suits it.  A game whose 'rating' is taken out gets a new one
@@ -71,7 +86,7 @@ class Worker:
             try: self.sync.install(me); self.restart = True; return
             except OSError as e: log('cannot update itself here:', e); games = self.sync.look()        # a Mac app that was never moved out of Downloads runs from a read-only place
         if me and me['status'] == 'ok' and not PC: self.sync.menu([me['man']])        # its own name and picture in the Batocera menu, when they changed
-        self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
+        self.sync.info('pages'); self.note = ''; games = [g for g in games if g['man']['id'] != SELF]
         for g in games: self.sort_in(g)
         order = {'update': 0, 'new': 1}
         games.sort(key=lambda g: order.get(g['status'], 2))          # what can be done comes first, each group by name
@@ -104,7 +119,7 @@ class Worker:
             try: self.sync.install(g, tell)
             except (KeyProblem, Stopped): raise
             except (SyncError, OSError) as e: self.failed[g['man']['id']] = str(e); log(g['man']['id'], e); continue
-            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['fresh'] = True; self.said = f"{g['man']['title']} is " + ('repaired.' if g.pop('repair', None) else 'ready to play.'); g.pop('gone', None); g['need'] = []; g.pop('rating', None)
+            self.failed.pop(g['man']['id'], None); self.changed.append(g['man']); g['status'] = 'ok'; g['old'] = g['man']['version']; g['fresh'] = True; self.said = f"{g['man']['title']} is " + ('repaired.' if g.pop('repair', None) else 'ready to play.'); g.pop('gone', None); g['need'] = []; g.pop('rating', None)
         self.now = None
         if len(games) > 1 and self.said: self.said = 'The updates are installed.'
         if not PC: self.sync.menu([g['man'] for g in games if g['status'] == 'ok'])

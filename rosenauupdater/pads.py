@@ -1,9 +1,9 @@
-# Every controller as a few keys: Enter = A, Esc = B, x, y, p = Start, r = the right shoulder button, delete = the left one, tab = Home on a Wii remote, up, down, left, right.  Any pad works at any time, not only player 1's.
+# Every controller as a few keys: Enter = A, Esc = B, x, y, p = Start, i = the right shoulder button (the page of a game), delete = the left one, tab = Home on a Wii remote, up, down, left, right.  Any pad works at any time, not only player 1's.
 # Known pads come through SDL's controller list (A is the lower button), anything else through the plain joystick, Wii remotes straight from Linux.
 import os, struct, time
 import pygame
 OK, BACK, X, Y, START, UP, DOWN = pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_x, pygame.K_y, pygame.K_p, pygame.K_UP, pygame.K_DOWN
-LEFT, RIGHT, RB, LB, TAB = pygame.K_LEFT, pygame.K_RIGHT, pygame.K_r, pygame.K_DELETE, pygame.K_TAB
+LEFT, RIGHT, RB, LB, TAB = pygame.K_LEFT, pygame.K_RIGHT, pygame.K_i, pygame.K_DELETE, pygame.K_TAB
 PAD = {0: OK, 1: BACK, 2: X, 3: Y, 6: START, 9: LB, 10: RB, 11: UP, 12: DOWN, 13: LEFT, 14: RIGHT}; SELECT = (4, 5)      # SDL's button numbers; 5 = the logo button
 RAW = {0: OK, 1: BACK, 2: X, 3: Y, 4: LB, 5: RB, 7: START}; RAW_SELECT = (6, 8)                    # a joystick SDL does not know: the order of an Xbox pad
 # Wii remote, upright or sideways: A or 2 = OK, B or 1 = back, + = x, - = the menu, Home = the other tab
