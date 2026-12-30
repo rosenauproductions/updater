@@ -2,7 +2,7 @@
 #
 # The shelf: one branch per game and system, "game/<id>" for Batocera, "win/<id>" and "mac/<id>", with manifest.json and chunks/<sha256> (pieces of at most 40 MB, see ../publish.py).
 # Only files named in a manifest are ever touched, so saves and settings stay.  A game is only changed when everything is downloaded and checked.
-import concurrent.futures, gzip, hashlib, io, json, os, re, shutil, ssl, sys, time, urllib.error, urllib.request, uuid
+import concurrent.futures, gzip, hashlib, io, json, os, re, shutil, ssl, sys, threading, time, urllib.error, urllib.request, uuid
 import xml.etree.ElementTree as ET
 
 REPO = os.environ.get('UPDATER_REPO', 'rosenauproductions/arcade-builds')
@@ -50,11 +50,18 @@ def read_json(path, default):
         with open(path) as f: return json.load(f)
     except (OSError, ValueError): return default
 
+_writing = threading.Lock()
 def write_json(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + '.tmp', 'w') as f:
-        json.dump(data, f, indent=1); f.flush(); os.fsync(f.fileno())
-    os.replace(path + '.tmp', path)
+    # the list, the ratings and the pictures work side by side: one at a time here, and once more when another one changed the data in the middle
+    with _writing:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        for n in range(20):
+            try: t = json.dumps(data, indent=1); break
+            except RuntimeError:
+                if n == 19: raise
+                time.sleep(.01)
+        with open(path + '.tmp', 'w') as f: f.write(t); f.flush(); os.fsync(f.fileno())
+        os.replace(path + '.tmp', path)
 
 def rm(path):
     try: os.remove(path)
