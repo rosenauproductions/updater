@@ -14,7 +14,7 @@ jobs:
         run: |
           curl.exe -fsSL -o w.zip https://github.com/rosenauproductions/updater/raw/downloads/RosenauUpdater-Windows.zip
           Expand-Archive w.zip .; $P = (Get-ChildItem -Directory Rosenau*)[0].Name; dir "$P\python"
-          if ("${{ github.ref_name }}" -eq "try") { Copy-Item rosenauupdater\*.py,rosenauupdater\version.txt,rosenauupdater\icons.png "$P\app" }
+          if ("${{ github.ref_name }}" -eq "try") { Copy-Item rosenauupdater\*.py,rosenauupdater\version.txt,rosenauupdater\icons.png,rosenauupdater\seal.png "$P\app" }
           & "$P\python\python.exe" tests\pc_test.py "$P" shots
           exit $LASTEXITCODE
       - name: controllers
@@ -46,7 +46,7 @@ jobs:
       - run: |
           bash install-mac --no-start
           A="$HOME/Applications/Rosenau Games Installer.app"; [ -d "$A" ] || A="/Applications/Rosenau Games Installer.app"
-          if [ "${{ github.ref_name }}" = try ]; then cp rosenauupdater/*.py rosenauupdater/version.txt rosenauupdater/icons.png "$A/Contents/Resources/app/"; codesign --force --sign - "$A"; fi
+          if [ "${{ github.ref_name }}" = try ]; then cp rosenauupdater/*.py rosenauupdater/version.txt rosenauupdater/icons.png rosenauupdater/seal.png "$A/Contents/Resources/app/"; codesign --force --sign - "$A"; fi
           "$A/Contents/Resources/python/bin/python3.12" tests/pc_test.py "$A/Contents/Resources" shots
           "$A/Contents/Resources/python/bin/python3.12" tests/pads_test.py "$A/Contents/Resources"
           mkdir demo; for v in 1 2; do clang++ -std=c++11 -O2 -DVER=$v tests/demo.cpp -o demo/demo$v; done
