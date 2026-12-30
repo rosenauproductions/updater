@@ -14,7 +14,7 @@ calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'po
 sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {}, history=lambda m, made=(): [], played=lambda i: {'last': 1} if i == 'f' else {}, picture=lambda i, load=False: None)
 class W:
     def examine(self, *a): pass
-    games = games; queue = []; failed = {}; running = {}; back = 0; start = lambda self, g: calls.append(('play', g['man']['id'])); now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
+    games = games; queue = []; failed = {}; running = {}; back = 0; loose = False; start = lambda self, g: calls.append(('play', g['man']['id'])); now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
     def run(self, f, *a): calls.append((f, (a[0][0] if f == 'pull' else a[0])['man']['id'] + (a[1] if f == 'move' else '') if a else ''))
 make = lambda: window.Win()
 def play(steps):
@@ -83,7 +83,7 @@ if window.PC:
     ok(play(LAUNCH + side + side + side + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'right of the last picture: Release')
     W.running = {'f': {}}; ok(play(LAUNCH + [(lambda: key(pygame.K_DELETE), .3), (lambda: key(pygame.K_RETURN), .3)] + close(a, 1) + close(a, 1))[:1] != [('uninstall', 'f')], 'a running game is not uninstalled'); W.running = {}
     lost = lambda t: pygame.event.post(pygame.event.Event(t))
-    ok(play(LAUNCH + [(lambda: lost(pygame.WINDOWFOCUSLOST), .3)] + press(a, 0) + [(lambda: lost(pygame.WINDOWFOCUSGAINED), .1)] + press(a, 0) + [(lambda: None, .8)] + press(a, 1)) == [], 'a pad pressed in a game does nothing here, nor right after it')
+    W.running = {'x': {}}; ok(play(LAUNCH + [(lambda: lost(pygame.WINDOWFOCUSLOST), .3)] + press(a, 0) + [(lambda: lost(pygame.WINDOWFOCUSGAINED), .1)] + press(a, 0) + [(lambda: None, .8)] + press(a, 1)) == [], 'a pad pressed in a game does nothing here, nor right after it'); W.running = {}
     status('b', 'new'); status('g', 'new')
 if sys.platform == 'linux':
     r, wr = os.pipe(); os.set_blocking(r, False); ev = lambda k, v: os.write(wr, pads.EV.pack(0, 0, 1, k, v)); more = pads.Pads.scan

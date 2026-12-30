@@ -29,7 +29,7 @@ class Worker:
         self.sync = Sync(log); self.games = []; self.note = ''; self.error = ''; self.need_key = False
         self.now = None; self.queue = []; self.done = 0; self.total = 0; self.what = ''; self.rate = 0.0
         self.busy = False; self.changed = []; self.restart = False; self.failed = {}
-        self.running = {}; self.back = 0                                        # the games started from here that still run; back: when the last one ended
+        self.running = {}; self.back = 0; self.loose = False                    # the games started from here that still run; back: when the last one ended; loose: it updated itself and started again on its own
         self.want = ''; self.machine = None; self.said = ''                      # said: how the last job ended, for the headline
 
     def run(self, job, *a):
@@ -88,7 +88,7 @@ class Worker:
             rc = p.wait(); secs = time.time() - t; log(gid, f'ended after {secs:.0f} s, code {rc}'); self.sync.played(gid, secs=int(secs))
             if rc and secs < 5: self.failed[gid] = 'It closed again right away. "Check files" in its menu finds out if a file is damaged.'
             self.running.pop(gid, None); self.back = time.time()
-            if stamp(exe) != was: self.run(self.look)           # it updated itself meanwhile
+            if stamp(exe) != was: self.loose = True; self.run(self.look)      # it updated itself meanwhile
         threading.Thread(target=watch, daemon=True).start()
 
     def look(self, known=True):

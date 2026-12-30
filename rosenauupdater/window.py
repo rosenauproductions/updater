@@ -32,7 +32,7 @@ class Win:
         else:
             self.s = pygame.display.set_mode((1920, 1080) if shot else (0, 0), 0 if shot else pygame.FULLSCREEN)
             pygame.mouse.set_visible(False)
-        self.away = False; self.quiet = 0                          # away: another window is in front; quiet: until then a pad is not listened to
+        self.away = self.game = False; self.quiet = 0              # away: another window is in front; game: a game that was started from here runs; quiet: until then a pad is not listened to
         self.desktop = (1920, 1080) if shot else pygame.display.get_desktop_sizes()[0]; self.pads = Pads(log); self.fit()
     def fit(self):
         self.s = pygame.display.get_surface(); self.w, self.h = self.s.get_size(); self.k = max(.2, min(self.w / 1920, self.h / 1080)); self.fonts = {}; self.signs = {}; self.pics = {}
@@ -44,7 +44,9 @@ class Win:
         # what an event means as a key; a row of the list comes back as ('row', number)
         if e.type == pygame.KEYDOWN: return None if self.pads.twice(e.key, 'keys') else e.key
         k = self.pads.key(e)
-        if PC and e.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWFOCUSGAINED): self.away = e.type == pygame.WINDOWFOCUSLOST; self.quiet = time.time() + .7; self.pads.down.clear()
+        if PC and e.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWFOCUSGAINED): 
+            self.away = e.type == pygame.WINDOWFOCUSLOST
+            if self.game: self.quiet = time.time() + .7; self.pads.down.clear()
         if k is not None: return None if self.deaf() else None if self.pads.twice(k, 'pad') else k
         if not PC: return None
         if e.type == pygame.VIDEORESIZE: self.fit()
@@ -54,7 +56,7 @@ class Win:
             for a, b, w, h, key in reversed(self.hot):
                 if a <= x < a + w and b <= y < b + h: return key
         return None
-    def deaf(self): return self.away or time.time() < self.quiet      # a pad reaches every window at once: what is pressed in a game is not for this one
+    def deaf(self): return self.game and self.away or time.time() < self.quiet      # a pad reaches every window at once: what is pressed in a game is not for this one
     def front(self):
         # a game has ended: this window comes forward again
         self.quiet = time.time() + .7; self.pads.down.clear()
@@ -444,6 +446,8 @@ def run(w, again, only=None, renewed=False):
         if any(e.type == pygame.QUIT for e in events): w.sync.stop = True; return 0
         if w.back != came: came = w.back; win.front()                                # the game has ended
         if front not in w.running: front = ''
+        if not win.away: w.loose = False
+        win.game = bool(w.running) or w.loose
         for k in [win.key(e) for e in events] + [k for k in win.pads.more() if not win.deaf() and not win.pads.twice(k, 'pad')]:
             if k is None: continue
             first = False
