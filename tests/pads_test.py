@@ -11,10 +11,10 @@ libs = [p for pat in ('/../pygame.libs/libSDL2-2*', '/SDL2.dll', '/.dylibs/libSD
 sdl = ctypes.CDLL(libs[0])
 def plug(kind): i = sdl.SDL_JoystickAttachVirtual(kind, 6, 15, 1); ok(i >= 0, f'virtual joystick, kind {kind}'); return i
 calls = []; games = [{'man': {'id': c, 'title': c, 'version': '1', 'system': 'ports', 'published': 1, 'files': [{'size': 1}]}, 'status': 'ok' if c == 'f' else 'new', 'need': [], 'bytes': 1, 'class': 'dev' if c in 'gh' else 'ports'} for c in 'abcdefgh']
-sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {}, history=lambda m, made=(): [], picture=lambda i, load=False: None)
+sync = types.SimpleNamespace(stop=False, can_undo=lambda i: False, info=lambda n: {}, page=lambda i: {}, history=lambda m, made=(): [], played=lambda i: {'last': 1} if i == 'f' else {}, picture=lambda i, load=False: None)
 class W:
     def examine(self, *a): pass
-    games = games; queue = []; failed = {}; now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
+    games = games; queue = []; failed = {}; running = {}; back = 0; loose = False; start = lambda self, g: calls.append(('play', g['man']['id'])); now = None; busy = False; restart = False; need_key = False; error = note = said = ''; verify = 'verify'; only = None; sync = sync; look = 'look'; pull = 'pull'; reclass = 'move'; uninstall = 'uninstall'
     def run(self, f, *a): calls.append((f, (a[0][0] if f == 'pull' else a[0])['man']['id'] + (a[1] if f == 'move' else '') if a else ''))
 make = lambda: window.Win()
 def play(steps):
@@ -28,7 +28,7 @@ def play(steps):
     pygame.time.Clock = C; end = threading.Timer(15, os._exit, (3,)); end.daemon = True; end.start()
     try: r = window.run(W(), 'again')
     finally: pygame.time.Clock = real; end.cancel()
-    return [c for c in calls if c[0] in ('pull', 'move', 'uninstall', 'verify')]
+    return [c for c in calls if c[0] in ('pull', 'move', 'uninstall', 'verify', 'play')]
 J = {}
 def grab(n):
     sdl.SDL_JoystickFromInstanceID.restype = ctypes.c_void_p; J[n] = ctypes.c_void_p(sdl.SDL_JoystickFromInstanceID(n))
@@ -44,7 +44,8 @@ def opened():
 p = pads.Pads(main.log); kinds = [p.open[i][0] for i in ids]; print('known to SDL:', kinds); del p
 a, b, c = ids; close = lambda n, known: press(n, 1)
 key = lambda k: pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=k))
-START = [(opened, .1)]; OPEN = START + [(lambda: key(pygame.K_y), .3)]      # it opens with Release, a to f; f is installed, and Y shows only that
+TAB = [(lambda: key(pygame.K_TAB), .3)] if window.PC else []            # Windows and Mac open with the launcher, one tab before Release
+START = [(opened, .1)] + TAB; OPEN = START + [(lambda: key(pygame.K_y), .3)]      # it opens with Release, a to f; f is installed, and Y shows only that
 ok(play(START + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'player 1: A installs, B closes')
 down = [(lambda: axis(a, 32000), .15), (lambda: axis(a, 0), .3)]
 ok(play(START + down + down + press(b, 0) + close(b, 1)) == [('pull', 'c')], 'left stick twice down, player 2 installs')
@@ -58,10 +59,9 @@ ok(play(START + side + press(b, 10) + press(b, 10) + press(b, 12) + press(b, 1) 
 ok(play(START + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 3) + press(b, 9) + press(b, 1) + press(b, 9) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Y: all, installed, not installed, and round again; left shoulder: uninstall, after a question')
 ok(play(OPEN + press(b, 6) + press(b, 11) + press(b, 0) + press(b, 0) + close(b, 1)) == [('uninstall', 'f')] if kinds[1] else True, 'Start: the menu, its last line is Uninstall, A says yes')
 # the list sorts itself while a question is open: the answer is for the game it was asked about
-window.play = lambda *a: None                             # Windows and Mac: A starts an installed game, not here
 def status(c, v): games['abcdefgh'.index(c)]['status'] = v
 ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: status('a', 'update'), .3), (lambda: key(pygame.K_RETURN), .3), (lambda: key(pygame.K_ESCAPE), .3)]) == [('uninstall', 'f')], 'another game moves above it: still the same one'); status('a', 'new')
-ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: (status('a', 'ok'), status('f', 'new')), .3), (lambda: key(pygame.K_RETURN), .3)] + [(lambda: key(pygame.K_ESCAPE), .3)] * 2) == [], 'it leaves the list: the question closes'); status('a', 'new'); status('f', 'ok')
+ok(play(OPEN + [(lambda: key(pygame.K_DELETE), .3), (lambda: (status('a', 'ok'), status('f', 'new')), .3), (lambda: key(pygame.K_RETURN), .3)] + [(lambda: key(pygame.K_ESCAPE), .3)] * 2) in ([], [('play', 'a')]), 'it leaves the list: the question closes'); status('a', 'new'); status('f', 'ok')
 ok(play(OPEN + press(b, 6) + press(b, 12) + (press(b, 12) if window.PC else []) + press(b, 0) + close(b, 1)) == [('verify', 'f')] if kinds[1] else True, 'Check files from the menu')
 ok(play(OPEN + press(b, 6) + press(b, 1) + press(b, 6) + press(b, 6) + close(b, 1)) == [] if kinds[1] else True, 'B or Start closes the menu')
 ok(play(START + press(b, 6) + press(b, 12) + press(b, 12) + press(b, 0) + press(b, 0) + close(b, 1)) == [('move', 'adev')] if kinds[1] else True, 'a game that is not installed: menu, Move')
@@ -74,10 +74,20 @@ ok(play(START + [(lambda: (btn(a, 0, 1), key(pygame.K_RETURN)), .1), (lambda: bt
 # plugged in while the window is open
 new = []
 def late(): i = plug(1); new.append(sdl.SDL_JoystickGetDeviceInstanceID(i))
-ok(play([(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
+ok(play(TAB + [(late, 2.5), (lambda: grab(new[0]), .1), (lambda: btn(new[0], 0, 1), .1), (lambda: btn(new[0], 0, 0), .3), (lambda: btn(new[0], 1, 1), 1)]) == [('pull', 'a')], 'plugged in later')
+if window.PC:
+    LAUNCH = [(opened, .1)]; status('b', 'ok'); status('g', 'update')                # installed: f (played last), then b and g by name
+    ok(play(LAUNCH + press(a, 0) + close(a, 1)) == [('play', 'f')], 'the launcher: A starts the game that was played last')
+    ok(play(LAUNCH + side + press(c, 0) + close(a, 1)) == [('play', 'b')], 'the launcher: stick to the right, one step')
+    ok(play(LAUNCH + side + side + press(a, 0) + close(a, 1)) == [('play', 'g')], 'a game with an update starts too')
+    ok(play(LAUNCH + side + side + side + press(a, 0) + close(a, 1)) == [('pull', 'a')], 'right of the last picture: Release')
+    W.running = {'f': {}}; ok(play(LAUNCH + [(lambda: key(pygame.K_DELETE), .3), (lambda: key(pygame.K_RETURN), .3)] + close(a, 1) + close(a, 1))[:1] != [('uninstall', 'f')], 'a running game is not uninstalled'); W.running = {}
+    lost = lambda t: pygame.event.post(pygame.event.Event(t))
+    W.running = {'x': {}}; ok(play(LAUNCH + [(lambda: lost(pygame.WINDOWFOCUSLOST), .3)] + press(a, 0) + [(lambda: lost(pygame.WINDOWFOCUSGAINED), .1)] + press(a, 0) + [(lambda: None, .8)] + press(a, 1)) == [], 'a pad pressed in a game does nothing here, nor right after it'); W.running = {}
+    status('b', 'new'); status('g', 'new')
 if sys.platform == 'linux':
     r, wr = os.pipe(); os.set_blocking(r, False); ev = lambda k, v: os.write(wr, pads.EV.pack(0, 0, 1, k, v)); more = pads.Pads.scan
     pads.Pads.scan = lambda s: (more(s), s.wii.setdefault('event9', r))
     w = lambda k: [(lambda: ev(k, 1), .1), (lambda: ev(k, 0), .25)]
-    ok(play(w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
+    ok(play(TAB + w(108) + w(304) + w(305)) == [('pull', 'b')], 'Wii remote')
 print('controllers: everything passed')

@@ -9,12 +9,16 @@ AGAIN = 77                                                     # exit code: Rose
 BACK = 78                                                      # exit code: RosenauUpdater.sh starts the game named in HOME/back
 
 def log(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
-def play(sync, man):
-    # Windows and Mac: this window is also where the games are started
+def play(sync, man, stay=False):
+    # Windows and Mac: this window is also where the games are started.  stay: the program given back runs for as long as the game does
     p = sync.path(man, man['launcher'])
     log('starting', p)
-    if PLATFORM == 'mac' and '.app/' in p: subprocess.Popen(['/usr/bin/open', p[:p.index('.app/') + 4]])
-    else: subprocess.Popen([p], cwd=os.path.dirname(p))
+    if PLATFORM == 'mac' and '.app/' in p: return subprocess.Popen(['/usr/bin/open'] + ['-W'] * stay + [p[:p.index('.app/') + 4]])
+    return subprocess.Popen([p], cwd=os.path.dirname(p), env={k: v for k, v in os.environ.items() if k != 'SDL_WINDOWS_DPI_AWARENESS'})      # that one is a setting of this window
+
+def stamp(p):
+    try: st = os.stat(p); return st.st_size, st.st_mtime_ns
+    except OSError: return None
 
 def mb(n): return f'{n / 1048576:.0f} MB' if n >= 10 << 20 else f'{n / 1048576:.1f} MB'
 
@@ -25,6 +29,7 @@ class Worker:
         self.sync = Sync(log); self.games = []; self.note = ''; self.error = ''; self.need_key = False
         self.now = None; self.queue = []; self.done = 0; self.total = 0; self.what = ''; self.rate = 0.0
         self.busy = False; self.changed = []; self.restart = False; self.failed = {}
+        self.running = {}; self.back = 0; self.loose = False                    # the games started from here that still run; back: when the last one ended; loose: it updated itself and started again on its own
         self.want = ''; self.machine = None; self.said = ''                      # said: how the last job ended, for the headline
 
     def run(self, job, *a):
@@ -73,8 +78,24 @@ class Worker:
         self.machine['free'] = shutil.disk_usage(engine.HOME).free
         return machine.rate(self.machine, need, g['bytes'] + sum(f['size'] for f in g['need']) + engine.SPARE, here, speed)
 
-    def look(self):
+    def start(self, g):
+        # Windows and Mac: starts a game and keeps an eye on it until it ends
+        m = g['man']; gid = m['id']
+        if gid in self.running: return
+        self.failed.pop(gid, None); exe = self.sync.path(m, m['launcher']); was = stamp(exe); p = play(self.sync, m, True); t = time.time(); self.running[gid] = {'man': m, 'since': t}
+        self.sync.played(gid, start=int(t))
+        def watch():
+            rc = p.wait(); secs = time.time() - t; log(gid, f'ended after {secs:.0f} s, code {rc}'); self.sync.played(gid, secs=int(secs))
+            if rc and secs < 5: self.failed[gid] = 'It closed again right away. "Check files" in its menu finds out if a file is damaged.'
+            self.running.pop(gid, None); self.back = time.time()
+            if stamp(exe) != was: self.loose = True; self.run(self.look)      # it updated itself meanwhile
+        threading.Thread(target=watch, daemon=True).start()
+
+    def look(self, known=True):
         self.note = 'Looking for new builds'; self.sync.say = lambda t: setattr(self, 'note', t)
+        if PC and known and not self.games:                    # what is installed can be played at once, also without internet
+            try: self.games = self.sync.known_games()
+            except (SyncError, OSError, KeyError, ValueError) as e: log('games known from last time:', e)
         try: self.look_up()
         finally: self.sync.say = lambda t: None
 
@@ -111,6 +132,7 @@ class Worker:
 
     def pull(self, games):
         for i, g in enumerate(games):
+            if g['man']['id'] in self.running: self.failed[g['man']['id']] = 'It is running. Close the game first, then update it.'; continue
             self.now = g; self.queue = games[i + 1:]; self.done = 0; self.total = g['bytes']; t = [time.time(), 0]
             def tell(done, total, what):
                 self.done, self.total, self.what = done, total, what
@@ -126,7 +148,7 @@ class Worker:
 
     def only(self, gid):
         # a game closed itself to be updated: look, install that one, and the window goes back to the game
-        self.look()
+        self.look(False)
         if self.restart: return
         g = next((g for g in self.games if g['man']['id'] == gid), None)
         if g: self.games = [g]

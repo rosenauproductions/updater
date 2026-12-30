@@ -78,7 +78,7 @@ class Sync:
     def __init__(self, log=print):
         self.log = log
         self.state = read_json(HOME + '/state.json', {})
-        for k in ('games', 'hashes', 'manifests', 'titles', 'requests', 'kinds', 'cloud', 'choice'): self.state.setdefault(k, {})
+        for k in ('games', 'hashes', 'manifests', 'titles', 'requests', 'kinds', 'cloud', 'choice', 'played'): self.state.setdefault(k, {})
         self.stop = False; self.refs = []; self.say = lambda text: None; self.reading = None      # say: what it is doing, for the window; reading: [name, bytes read, bytes in all, last saved]
 
     def save(self): write_json(HOME + '/state.json', self.state)
@@ -197,6 +197,21 @@ class Sync:
         if g['status'] == 'ok' and rec.get('commit') != man['commit']: self.record(man)
         return g
 
+    def known_games(self):
+        # the games as they were at the last look, without a question to the shelf and without reading big files again
+        out = []
+        for m in sorted(self.state['manifests'].values(), key=lambda m: m['title'].lower()):
+            if m['id'] == SELF or m.get('format') != 1: continue
+            if all(self.known(m, f) for f in m['files']): g = self.check(m)
+            else: g = {'man': m, 'need': [], 'old': '', 'bytes': 0, 'status': 'ok' if os.path.exists(self.path(m, m['launcher'])) else 'new'}
+            g['class'] = self.kind(g); out.append(g)
+        return out
+
+    def played(self, gid, start=0, secs=0):
+        # when a game was started from here last, and for how long it has run in all: {last, secs}
+        if start or secs: r = self.state['played'].setdefault(gid, {'last': 0, 'secs': 0}); r['last'] = start or r['last']; r['secs'] += secs; self.save()
+        return self.state['played'].get(gid, {})
+
     def verify(self, man):
         # reads every file of an installed game again, also those that look untouched: a card or a disk can go bad.  Gives the game as check() does, and how many files are wrong
         old = self.state['hashes']; mine = {self.path(man, f['path']): f for f in man['files'] if not f.get('keep')}; rec = self.state['games'].get(man['id'], {}); was = self.check(man)['status']
@@ -283,6 +298,7 @@ class Sync:
         if c: return c
         if g['man']['system'] in ('ports', 'dev'): return g['man']['system']
         e = self.info('games').get(gid, {}).get('class') or self.state['kinds'].get(gid)
+        if not e and not self.refs: return 'ports'             # not asked yet
         if not e:                                              # newer than the list: what its Batocera build says
             ref = next((r['object']['sha'] for r in self.refs if r['ref'] == 'refs/heads/game/' + gid), None)
             e = self.state['kinds'][gid] = self.get(f'/repos/{REPO}/contents/manifest.json?ref={ref}', raw=True)['system'] if ref else 'ports'

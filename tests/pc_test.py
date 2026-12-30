@@ -54,10 +54,18 @@ if plat == 'windows' and os.name == 'nt':
         except engine.SyncError as e: ok('Close' in str(e) and os.path.exists(n), 'a running game is not uninstalled')
 open(T + '/Games/NullArena/save.dat', 'w').write('1'); s.uninstall(nul['man']); ok(not os.path.exists(n) and os.path.exists(T + '/Games/NullArena/save.dat') and look()['nula']['status'] == 'new', 'uninstalled, the save stays')
 os.remove(T + '/Games/NullArena/save.dat'); s.install(look()['nula']); s.uninstall(nul['man']); ok(not os.path.exists(T + '/Games/NullArena') and os.path.isdir(T + '/Games'), 'nothing left without a save')
+# the launcher: it knows for how long a game runs, on Mac also through an .app
+sleep = b'@echo on> started.txt\r\n@ping -n 7 127.0.0.1 >nul\r\n' if plat == 'windows' else b'#!/bin/sh\nsleep 6\n'; exe2 = 'Long/long.bat' if plat == 'windows' else 'Long/Long.app/Contents/MacOS/long' if sys.platform == 'darwin' else 'Long/long'
+game('long', 'PLUNDER BAY', 'Build 1', {exe2: sleep, **({'Long/Long.app/Contents/Info.plist': b'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>long</string><key>CFBundleIdentifier</key><string>test.rosenau.long</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>'} if sys.platform == 'darwin' else {})}, exe2)
+s.install(look()['long']); w = main.Worker(); w.look(); g = next(x for x in w.games if x['man']['id'] == 'long'); t0 = time.time(); w.start(g); time.sleep(2.5); ok('long' in w.running and not w.back, 'a game runs, and the launcher knows')
+while w.running and time.time() - t0 < 60: time.sleep(.1)
+ok(5 <= time.time() - t0 < 30 and w.back and w.sync.played('long')['secs'] >= 5 and not w.failed, f'it ended after {time.time() - t0:.1f} s, and the time is counted')
+srv.shutdown(); srv.server_close(); real = engine.API; engine.API = 'http://127.0.0.1:9'; w = main.Worker(); w.run(w.look); time.sleep(1); ok(any(x['man']['id'] == 'long' and x['status'] == 'ok' for x in w.games), 'without internet the installed games are there at once')
+engine.API = real; srv = ThreadingHTTPServer(('127.0.0.1', srv.server_port), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 import machine; p = machine.profile(T, (1920, 1080)); print(p); ok(p['cpu'] and p['cores'] and p['ram'] > 1 and p['free'] and p['os'] and not p.get('problem') and ('UPDATER_PLATFORM' in os.environ or p['gl'] and p['gpu']), 'the specs of this machine')
 for m in mans.values(): m.update(weight='medium', gl='3.3')
 def shot(name, **e):
     p = f'{shots}/{plat}-{name}.png'
     if os.path.exists(p): os.remove(p)
     subprocess.run([sys.executable, app + '/app/main.py'], env=dict(os.environ, UPDATER_SHOT=p, **e), timeout=60); print(open(T + '/Updater/updater.log').read()[-1500:]); ok(os.path.exists(p), 'window: ' + name)
-shot('list'); shot('not', UPDATER_SHOW='not'); shot('machine', UPDATER_TAB='me', UPDATER_SHOT_AT='12'); os.remove(T + '/Updater/key.txt'); shot('key')
+shot('list', UPDATER_TAB='ports'); shot('play'); shot('running', UPDATER_PLAY='long', UPDATER_SHOT_AT='4'); shot('back', UPDATER_PLAY='long', UPDATER_SHOT_AT='14'); shot('not', UPDATER_SHOW='not'); shot('machine', UPDATER_TAB='me', UPDATER_SHOT_AT='12'); os.remove(T + '/Updater/key.txt'); shot('key')

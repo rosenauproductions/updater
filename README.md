@@ -40,4 +40,6 @@ It lists every game with a screenshot and one line about it, and Install or Upda
 
 On Windows and Mac you use the mouse, the keyboard or a gamepad, and installed games also get a **Play** button.
 
+**Launcher** (Windows and Mac): the first tab, **Play**, shows the installed games as big pictures, the one played last in front. A, Enter or a second click starts the game; an update can wait. It is there at once, also without internet. While a game runs the window waits behind it and ignores the gamepad; when the game closes, it comes back. It remembers when and how long each game was played, only on this computer.
+
 `RosenauUpdater.sh --auto` updates every installed game without a window. The log is `/userdata/system/logs/rosenau-updater.log`.
